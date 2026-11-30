@@ -215,12 +215,23 @@ def build_run_economics_payload(
     total_output_tokens: int | None,
     llm_provider: str,
     likert_responses: list[dict[str, Any]] | None = None,
+    single_author_round_calls: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Shape returned on ``GET /simulations/{id}``, export ``run.economics``, and experiment run rows.
     """
     billing_rows = list(transcript)
     billing_rows.extend(likert_billing_rows_from_responses(likert_responses or []))
+    for row in single_author_round_calls or []:
+        billing_rows.append(
+            {
+                "effective_provider": llm_provider,
+                "effective_model": row.get("effective_model"),
+                "effective_profile_id": None,
+                "input_tokens": row.get("input_tokens"),
+                "output_tokens": row.get("output_tokens"),
+            }
+        )
     tier = tier_breakdown_from_transcript(transcript)
     likert_turns = len(likert_billing_rows_from_responses(likert_responses or []))
     if likert_turns:

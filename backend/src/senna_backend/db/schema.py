@@ -284,6 +284,32 @@ async def init_db(sqlite_path: str) -> None:
             );
             """
         )
+
+        await db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS single_author_round_calls (
+              id TEXT PRIMARY KEY,
+              simulation_id TEXT NOT NULL REFERENCES simulation_runs(id),
+              round_number INTEGER NOT NULL,
+              attempt INTEGER NOT NULL,
+              prompt_sha256 TEXT NOT NULL,
+              prompt_text TEXT NOT NULL,
+              response_text TEXT,
+              stop_reason TEXT,
+              input_tokens INTEGER,
+              output_tokens INTEGER,
+              effective_model TEXT,
+              thinking TEXT,
+              effort TEXT,
+              max_tokens INTEGER,
+              parse_ok INTEGER,
+              missing_slots_json TEXT,
+              outside_text_chars INTEGER,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+              UNIQUE (simulation_id, round_number, attempt)
+            );
+            """
+        )
         await db.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS idx_experiment_runs_simulation_id

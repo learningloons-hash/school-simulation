@@ -32,6 +32,7 @@ async def open_transcript(
     total_rounds: int,
     model_used: str,
     agent_active_rounds: list[tuple[str, str, str]] | None = None,
+    run_arm: str | None = None,
 ) -> str:
     """Write simulation header. Returns the transcript path."""
     os.makedirs(transcript_dir, exist_ok=True)
@@ -50,6 +51,10 @@ async def open_transcript(
         f"**Agents:** {len(agent_names)} | **Rounds planned:** {total_rounds}  \n"
         f"**Started:** {now}  \n"
         f"**Model:** `{model_used}`\n\n"
+    )
+    if run_arm:
+        header += f"**Run arm:** {run_arm}\n\n"
+    header += (
         f"## Agent Roster\n\n"
         f"{roster_header}"
         f"{roster}\n\n"

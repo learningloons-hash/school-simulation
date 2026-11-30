@@ -24,6 +24,7 @@ class LLMCompletion:
     text: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    stop_reason: str | None = None
 
 
 def resolve_effective_provider(
@@ -116,7 +117,7 @@ async def llm_complete(
             random_seed=anthropic_random_seed,
         )
         effective_max = sonnet_55_effective_max_tokens(anthropic_model, max_tokens, llm_call_site)
-        t, inp, out = await claude_client.chat_completion_anthropic(
+        t, inp, out, stop_reason = await claude_client.chat_completion_anthropic(
             api_key=anthropic_api_key,
             model=anthropic_model,
             system_prompt=system_text,
@@ -130,7 +131,7 @@ async def llm_complete(
             llm_request_context=ctx,
             settings=settings,
         )
-        return LLMCompletion(text=t, input_tokens=inp, output_tokens=out)
+        return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)
 
     request_logger.append(
         provider=provider,

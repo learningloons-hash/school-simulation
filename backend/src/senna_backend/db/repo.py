@@ -1087,10 +1087,21 @@ async def get_recent_interactions(
     *,
     simulation_id: str,
     last_k: int,
+    before_round: int | None = None,
+    exclude_agent_id: str | None = None,
 ) -> list[dict[str, Any]]:
+    clauses = ["simulation_id = ?"]
+    params: list[Any] = [simulation_id]
+    if before_round is not None:
+        clauses.append("round_number < ?")
+        params.append(before_round)
+    if exclude_agent_id is not None:
+        clauses.append("agent_id != ?")
+        params.append(exclude_agent_id)
+    where_sql = " AND ".join(clauses)
     async with aiosqlite.connect(sqlite_path) as db:
         cursor = await db.execute(
-            """
+            f"""
             SELECT
               id,
               round_number,
@@ -1103,11 +1114,11 @@ async def get_recent_interactions(
               raw_response,
               importance_score
             FROM agent_turns
-            WHERE simulation_id = ?
+            WHERE {where_sql}
             ORDER BY round_number DESC, turn_index DESC
             LIMIT ?;
             """,
-            (simulation_id, last_k),
+            (*params, last_k),
         )
         rows = await cursor.fetchall()
 
@@ -1592,6 +1603,9 @@ async def get_simulation_export_bundle(sqlite_path: str, *, simulation_id: str) 
             )
 
         likert_responses = await _load_likert_responses(db, simulation_id=simulation_id)
+        sa_calls = await list_single_author_round_calls(sqlite_path, simulation_id=simulation_id)
+        run_arm = str((cfg_run or {}).get("run_arm") or "simulation")
+        run["run_arm"] = run_arm
 
         run["economics"] = build_run_economics_payload(
             transcript,
@@ -1599,6 +1613,7 @@ async def get_simulation_export_bundle(sqlite_path: str, *, simulation_id: str) 
             total_output_tokens=tout_run,
             llm_provider=llm_pv,
             likert_responses=likert_responses,
+            single_author_round_calls=sa_calls,
         )
 
         snap_cursor = await db.execute(
@@ -1775,6 +1790,8 @@ async def get_simulation_export_bundle(sqlite_path: str, *, simulation_id: str) 
     }
     if active_agents_per_round:
         export_out["active_agents_per_round"] = active_agents_per_round
+    if sa_calls:
+        export_out["single_author_round_calls"] = sa_calls
     return export_out
 
 
@@ -2217,4 +2234,148 @@ async def get_turns_for_round(
         }
         for r in rows
     ]
+
+
+async def get_agent_turns_for_rater(
+    sqlite_path: str,
+    *,
+    simulation_id: str,
+) -> list[dict[str, Any]]:
+    async with aiosqlite.connect(sqlite_path) as db:
+        cursor = await db.execute(
+            """
+            SELECT round_number, turn_index, agent_id, agent_name, agent_role, raw_response
+            FROM agent_turns
+            WHERE simulation_id = ?
+            ORDER BY round_number ASC, turn_index ASC;
+            """,
+            (simulation_id,),
+        )
+        rows = await cursor.fetchall()
+    return [
+        {
+            "round_number": int(r[0]),
+            "turn_index": int(r[1]),
+            "agent_id": str(r[2]),
+            "agent_name": str(r[3]),
+            "agent_role": str(r[4]),
+            "raw_response": str(r[5]),
+        }
+        for r in rows
+    ]
+
+
+async def insert_single_author_round_call(
+    sqlite_path: str,
+    *,
+    call_id: str,
+    simulation_id: str,
+    round_number: int,
+    attempt: int,
+    prompt_sha256: str,
+    prompt_text: str,
+    response_text: str | None,
+    stop_reason: str | None,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    effective_model: str | None,
+    thinking: str | None,
+    effort: str | None,
+    max_tokens: int | None,
+    parse_ok: bool,
+    missing_slots_json: str | None,
+    outside_text_chars: int | None,
+) -> None:
+    async with aiosqlite.connect(sqlite_path) as db:
+        await db.execute(
+            """
+            INSERT INTO single_author_round_calls (
+              id, simulation_id, round_number, attempt,
+              prompt_sha256, prompt_text, response_text, stop_reason,
+              input_tokens, output_tokens, effective_model, thinking, effort, max_tokens,
+              parse_ok, missing_slots_json, outside_text_chars
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            (
+                call_id,
+                simulation_id,
+                round_number,
+                attempt,
+                prompt_sha256,
+                prompt_text,
+                response_text,
+                stop_reason,
+                input_tokens,
+                output_tokens,
+                effective_model,
+                thinking,
+                effort,
+                max_tokens,
+                1 if parse_ok else 0,
+                missing_slots_json,
+                outside_text_chars,
+            ),
+        )
+        await db.commit()
+
+
+async def list_single_author_round_calls(
+    sqlite_path: str,
+    *,
+    simulation_id: str,
+) -> list[dict[str, Any]]:
+    async with aiosqlite.connect(sqlite_path) as db:
+        cursor = await db.execute(
+            """
+            SELECT
+              id, simulation_id, round_number, attempt,
+              prompt_sha256, prompt_text, response_text, stop_reason,
+              input_tokens, output_tokens, effective_model, thinking, effort, max_tokens,
+              parse_ok, missing_slots_json, outside_text_chars, created_at
+            FROM single_author_round_calls
+            WHERE simulation_id = ?
+            ORDER BY round_number ASC, attempt ASC;
+            """,
+            (simulation_id,),
+        )
+        rows = await cursor.fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        out.append(
+            {
+                "id": r[0],
+                "simulation_id": r[1],
+                "round_number": int(r[2]),
+                "attempt": int(r[3]),
+                "prompt_sha256": r[4],
+                "prompt_text": r[5],
+                "response_text": r[6],
+                "stop_reason": r[7],
+                "input_tokens": int(r[8]) if r[8] is not None else None,
+                "output_tokens": int(r[9]) if r[9] is not None else None,
+                "effective_model": r[10],
+                "thinking": r[11],
+                "effort": r[12],
+                "max_tokens": int(r[13]) if r[13] is not None else None,
+                "parse_ok": bool(int(r[14])) if r[14] is not None else False,
+                "missing_slots_json": r[15],
+                "outside_text_chars": int(r[16]) if r[16] is not None else None,
+                "created_at": r[17],
+            }
+        )
+    return out
+
+
+async def delete_agent_turns_for_round(
+    sqlite_path: str,
+    *,
+    simulation_id: str,
+    round_number: int,
+) -> None:
+    async with aiosqlite.connect(sqlite_path) as db:
+        await db.execute(
+            "DELETE FROM agent_turns WHERE simulation_id = ? AND round_number = ?;",
+            (simulation_id, round_number),
+        )
+        await db.commit()
 

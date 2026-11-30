@@ -75,45 +75,63 @@ def estimate_run_preflight(
     round_summary_enabled: bool,
     peer_context_max_chars: int,
     working_memory_last_k: int,
+    run_arm: str = "simulation",
+    single_author_max_tokens: int | None = None,
+    active_counts_per_round: list[int] | None = None,
     likert_self_report_enabled: bool = False,
     importance_scoring_enabled: bool = False,
     importance_scoring_mode: str = "per_turn",
     weighted_retrieval_enabled: bool = False,
     memory_embedding_model: str = "",
     reflection_enabled: bool = False,
-    active_counts_per_round: list[int] | None = None,
 ) -> PreflightEstimate:
     """
     Pure preflight estimator: turn counts, rough token/cost envelope, context pressure warnings.
     """
     rounds = max(1, int(total_rounds))
     agents = max(0, int(agent_count))
+    arm = (run_arm or "simulation").strip().lower()
     per_round = speakers_per_round_count(
         agent_count=agents,
         simulation_mode=simulation_mode,
         speakers_per_round=speakers_per_round,
     )
-    total_speaking = rounds * per_round
+    if arm == "single_author_baseline":
+        total_speaking = sum(
+            (
+                int(active_counts_per_round[i - 1])
+                if active_counts_per_round is not None and i - 1 < len(active_counts_per_round)
+                else per_round
+            )
+            for i in range(1, rounds + 1)
+        )
+    else:
+        total_speaking = rounds * per_round
 
     tiers = list(fidelity_tiers[:agents]) if fidelity_tiers else [1] * agents
     while len(tiers) < agents:
         tiers.append(1)
 
-    llm_turns = 0
-    heuristic_turns = 0
-    for r in range(rounds):
-        for ti in range(per_round):
-            slot = ti if ti < len(tiers) else 1
-            tier = tiers[slot] if slot < len(tiers) else 1
-            if tier == 3:
-                heuristic_turns += 1
-            else:
-                llm_turns += 1
+    if arm == "single_author_baseline":
+        llm_turns = rounds
+        heuristic_turns = 0
+        likert_llm_turns = 0
+    else:
+        llm_turns = 0
+        heuristic_turns = 0
+        for r in range(rounds):
+            for ti in range(per_round):
+                slot = ti if ti < len(tiers) else 1
+                tier = tiers[slot] if slot < len(tiers) else 1
+                if tier == 3:
+                    heuristic_turns += 1
+                else:
+                    llm_turns += 1
 
-    likert_llm_turns = rounds * agents if likert_self_report_enabled and agents > 0 else 0
-    llm_turns += likert_llm_turns
+        likert_llm_turns = rounds * agents if likert_self_report_enabled and agents > 0 else 0
+        llm_turns += likert_llm_turns
 
-    if importance_scoring_enabled and llm_turns > 0:
+    if arm != "single_author_baseline" and importance_scoring_enabled and llm_turns > 0:
         mode = (importance_scoring_mode or "per_turn").strip().lower()
         llm_speaking = llm_turns - likert_llm_turns
         if mode == "per_round_batch":
@@ -121,7 +139,7 @@ def estimate_run_preflight(
         else:
             llm_turns += llm_speaking
 
-    if weighted_retrieval_enabled and total_speaking > 0:
+    if arm != "single_author_baseline" and weighted_retrieval_enabled and total_speaking > 0:
         mem_embed = (memory_embedding_model or "").strip()
         if not mem_embed:
             warnings_extra_embed = (
@@ -142,7 +160,7 @@ def estimate_run_preflight(
         warnings_extra_embed = None
 
     warnings_extra_reflection: str | None = None
-    if reflection_enabled and total_speaking > 0:
+    if arm != "single_author_baseline" and reflection_enabled and total_speaking > 0:
         llm_speaking = max(0, llm_turns - likert_llm_turns)
         est_reflections = max(0, llm_speaking // 5)
         if est_reflections:
@@ -166,10 +184,24 @@ def estimate_run_preflight(
     else:
         openai_compat_llm = llm_turns
 
-    avg_out = max(64, min(int(llm_max_tokens), 8192)) // 2
-    avg_in = _DEFAULT_AVG_INPUT_TOKENS
-    est_in = llm_turns * avg_in
-    est_out = llm_turns * avg_out
+    if arm == "single_author_baseline":
+        avg_out_cap = int(single_author_max_tokens or 16384)
+        avg_out = max(64, min(avg_out_cap, 65536)) // 2
+        bound_agents = (
+            max(active_counts_per_round) if active_counts_per_round else max(per_round, agents)
+        )
+        avg_in = (
+            1200 * bound_agents * 2
+            + bound_agents * 1500
+            + rounds * bound_agents * 120
+        ) // 4
+        est_in = llm_turns * avg_in
+        est_out = total_speaking * avg_out
+    else:
+        avg_out = max(64, min(int(llm_max_tokens), 8192)) // 2
+        avg_in = _DEFAULT_AVG_INPUT_TOKENS
+        est_in = llm_turns * avg_in
+        est_out = llm_turns * avg_out
 
     local_pricing = profile_resolution.local_profile.pricing_key
     anthropic_model = profile_resolution.frontier_profile.model_id
@@ -216,6 +248,17 @@ def estimate_run_preflight(
         warnings.append(warnings_extra_embed)
     if warnings_extra_reflection:
         warnings.append(warnings_extra_reflection)
+    if arm == "single_author_baseline":
+        cap = int(single_author_max_tokens or 16384)
+        if est_out > cap:
+            warnings.append(
+                f"preflight: estimated round output (~{est_out} tokens across speaking turns) "
+                f"exceeds single_author_max_tokens={cap}; truncation risk."
+            )
+        if context_window and est_in > int(context_window * 0.75):
+            warnings.append(
+                "preflight: estimated single-author input may exceed ~75% of model context window."
+            )
 
     active_window_adjusted: dict[str, Any] | None = None
     if active_counts_per_round is not None and active_counts_per_round:
@@ -359,3 +402,8 @@ def _build_warnings(
         pass  # local-only $0 is expected
 
     return warnings
+
+
+def preflight_cost_for_estimate(est: PreflightEstimate) -> float:
+    """M5 hook: USD envelope from a preflight estimate snapshot."""
+    return float(est.estimated_cost_usd)

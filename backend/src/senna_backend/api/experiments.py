@@ -108,6 +108,10 @@ class ExperimentCreateRequest(BaseModel):
         description="Shared across all runs in the experiment (fair cross-strategy comparison; Iteration 28+).",
     )
     convergence_patience: int = Field(default=2, ge=1, le=25)
+    run_arm: str = Field(
+        default="simulation",
+        description="simulation | single_author_baseline — passed to each queued child run (M-BASELINE).",
+    )
     runs: list[ExperimentRunStep] = Field(..., min_length=1, max_length=16)
 
     @field_validator("population_sample_mode")

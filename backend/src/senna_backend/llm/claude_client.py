@@ -131,4 +131,5 @@ async def chat_completion_anthropic(
         except (TypeError, ValueError):
             inp_t, out_t = None, None
 
-    return out, inp_t, out_t
+    stop_reason = data.get("stop_reason") if isinstance(data.get("stop_reason"), str) else None
+    return out, inp_t, out_t, stop_reason
