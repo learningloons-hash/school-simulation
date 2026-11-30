@@ -304,9 +304,13 @@ def build_single_author_union_inclusion_records(
     round_number: int,
     union_turn_rows: list[dict[str, Any]],
     candidate_turn_rows: list[dict[str, Any]],
-    peer_limit: int,
+    turn_scope_by_id: dict[str, frozenset[str]],
 ) -> list[InclusionRecord]:
-    """Inclusion rows for the collective context union (M-BASELINE §8.3)."""
+    """Inclusion rows for the collective context union (M-BASELINE §8.3).
+
+    ``recency_cut`` / ``char_truncated`` are not meaningful for ``__single_author__``;
+    rows record union membership and per-actor scope in ``retrieval_signals`` only.
+    """
     union_ids = {str(r.get("id") or "") for r in union_turn_rows if r.get("id")}
     records: list[InclusionRecord] = []
     for turn in candidate_turn_rows:
@@ -314,6 +318,8 @@ def build_single_author_union_inclusion_records(
         if not turn_id:
             continue
         target_scope = str(turn.get("target_scope") or "agent")
+        scope_agents = sorted(turn_scope_by_id.get(turn_id, frozenset()))
+        scope_signal = {"union_seen_by": scope_agents}
         if turn_id not in union_ids:
             records.append(
                 InclusionRecord(
@@ -321,25 +327,23 @@ def build_single_author_union_inclusion_records(
                     observer_agent_id=SINGLE_AUTHOR_OBSERVER_ID,
                     candidate_turn_id=turn_id,
                     included=False,
-                    exclusion_reason="recency_cut",
+                    exclusion_reason=None,
                     target_scope=target_scope,
                     char_truncated=False,
+                    retrieval_signals=scope_signal,
                 )
             )
             continue
-        clip = prepare_peer_response_for_prompt_with_meta(
-            str(turn.get("raw_response") or ""),
-            max_chars=peer_limit,
-        )
         records.append(
             InclusionRecord(
                 round_number=round_number,
                 observer_agent_id=SINGLE_AUTHOR_OBSERVER_ID,
                 candidate_turn_id=turn_id,
                 included=True,
-                exclusion_reason="char_budget_truncated" if clip.truncated else None,
+                exclusion_reason=None,
                 target_scope=target_scope,
-                char_truncated=clip.truncated,
+                char_truncated=False,
+                retrieval_signals=scope_signal,
             )
         )
     return records

@@ -9,11 +9,6 @@ from senna_backend.llm.anthropic_request import (
 from senna_backend.llm import claude_client
 from senna_backend.llm.llm_request_log import resolve_llm_request_logger
 from senna_backend.llm import openai_compatible_client as oai_client
-async def chat_completion_openai_compatible(
-    **kwargs: Any,
-) -> tuple[str, int | None, int | None]:
-    """Re-exported on ``router`` so tests can patch LM Studio completions."""
-    return await oai_client.chat_completion_openai_compatible(**kwargs)
 from senna_backend.llm.routing_policies import (
     resolve_effective_provider as _resolve_effective_provider_for_policy,
     routing_policy_from_mode,
@@ -30,6 +25,13 @@ class LLMCompletion:
     input_tokens: int | None = None
     output_tokens: int | None = None
     stop_reason: str | None = None
+
+
+async def chat_completion_openai_compatible(
+    **kwargs: Any,
+) -> tuple[str, int | None, int | None] | tuple[str, int | None, int | None, str | None]:
+    """Re-exported on ``router`` so tests can patch LM Studio completions (live: 4-tuple with stop)."""
+    return await oai_client.chat_completion_openai_compatible_with_stop_reason(**kwargs)
 
 
 def resolve_effective_provider(
@@ -149,7 +151,7 @@ async def llm_complete(
         extra=ctx,
     )
 
-    t, inp, out = await chat_completion_openai_compatible(
+    raw = await chat_completion_openai_compatible(
         base_url=lmstudio_base_url,
         model=lmstudio_model,
         messages=messages,
@@ -157,5 +159,9 @@ async def llm_complete(
         max_tokens=max_tokens,
         api_key=openai_compatible_api_key or None,
     )
-    stop_reason = oai_client._last_openai_finish_reason
+    if isinstance(raw, tuple) and len(raw) == 4:
+        t, inp, out, stop_reason = raw
+    else:
+        t, inp, out = raw  # type: ignore[misc]
+        stop_reason = None
     return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)

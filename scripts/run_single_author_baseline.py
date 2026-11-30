@@ -22,7 +22,8 @@ from senna_backend.llm.single_author_prompt import (
     build_single_author_user_prompt,
 )
 from senna_backend.llm.prompt_templates import build_system_prompt
-from senna_backend.scenarios.registry import scenario_from_mapping
+from senna_backend.scenarios.registry import get_scenario
+from senna_backend.scenarios.synthetic_baseline_dry_run import SYNTHETIC_BASELINE_DRY_RUN_ID
 from senna_backend.simulation.orchestrator import _group_labels_for_persona
 from senna_backend.simulation.context_union import build_round_context_union
 from senna_backend.simulation.interaction_policy import apply_turn_order, build_interaction_policy
@@ -34,51 +35,13 @@ from senna_backend.simulation.orchestrator import (
 )
 from senna_backend.simulation.roster_windows import resolve_activity_windows, windowing_active
 
-_SYNTHETIC_SCENARIO = {
-    "scenario_id": "synthetic_baseline_dry_run",
-    "name": "Synthetic programme (baseline dry-run)",
-    "context": {"programme_type": "professional_learning"},
-    "policy_events": {
-        1: "Synthetic round-1 policy bulletin for dry-run prompt assembly.",
-        2: "Synthetic round-2 policy bulletin.",
-        3: "Synthetic round-3 policy bulletin.",
-        4: "Synthetic round-4 policy bulletin.",
-    },
-    "personas": [
-        {
-            "persona_id": "synthetic_lead",
-            "role": "lead",
-            "name": "Lead Facilitator",
-            "role_level": 2,
-            "style_cues": "Synthetic collegial tone.",
-            "beliefs": {"practice_change": 0.5},
-        },
-        {
-            "persona_id": "synthetic_teacher_a",
-            "role": "teacher",
-            "name": "Teacher Alpha",
-            "role_level": 3,
-            "style_cues": "Synthetic classroom voice.",
-            "beliefs": {"practice_change": 0.55},
-        },
-        {
-            "persona_id": "synthetic_teacher_b",
-            "role": "teacher",
-            "name": "Teacher Beta",
-            "role_level": 3,
-            "style_cues": "Synthetic concise voice.",
-            "beliefs": {"practice_change": 0.45},
-        },
-    ],
-}
-
 
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Run single-author baseline arm (M-BASELINE)")
     p.add_argument(
         "--scenario",
-        default="synthetic_baseline_dry_run",
-        help="Scenario id (default: built-in synthetic mapping for dry-run)",
+        default=SYNTHETIC_BASELINE_DRY_RUN_ID,
+        help=f"Scenario id (default: {SYNTHETIC_BASELINE_DRY_RUN_ID})",
     )
     p.add_argument("--rounds", type=int, default=4)
     p.add_argument("--agents", type=int, default=3)
@@ -89,8 +52,15 @@ def _parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
-async def _build_round_one_prompt(settings: Settings, *, agents: int, rounds: int, seed: int) -> tuple[str, str]:
-    scenario = scenario_from_mapping(_SYNTHETIC_SCENARIO)
+async def _build_round_one_prompt(
+    settings: Settings,
+    *,
+    scenario_id: str,
+    agents: int,
+    rounds: int,
+    seed: int,
+) -> tuple[str, str]:
+    scenario = get_scenario(scenario_id)
     personas = list(scenario.personas[: max(1, agents)])
     while len(personas) < agents:
         personas.append(scenario.personas[len(personas) % len(scenario.personas)])
@@ -230,18 +200,22 @@ async def _build_round_one_prompt(settings: Settings, *, agents: int, rounds: in
         return sys_prompt, user_prompt
 
 
+def _simulation_run_request(args: argparse.Namespace) -> SimulationRunRequest:
+    return SimulationRunRequest(
+        scenario_id=args.scenario,
+        total_rounds=args.rounds,
+        agent_limit=args.agents,
+        random_seed=args.seed,
+        model_profile_id=args.model_profile_id,
+        run_arm="single_author_baseline",
+        llm_provider="lmstudio",
+    )
+
+
 async def _main_async(args: argparse.Namespace) -> int:
+    req = _simulation_run_request(args)
     if args.dry_run:
         settings = get_settings()
-        req = SimulationRunRequest(
-            scenario_id="sq_reading_culture",
-            total_rounds=args.rounds,
-            agent_limit=args.agents,
-            random_seed=args.seed,
-            model_profile_id=args.model_profile_id,
-            run_arm="single_author_baseline",
-            llm_provider="lmstudio",
-        )
         with tempfile.TemporaryDirectory(prefix="senna-preflight-") as tmp:
             sqlite_path = str(Path(tmp) / "preflight.db")
             await schema_mod.init_db(sqlite_path)
@@ -251,6 +225,7 @@ async def _main_async(args: argparse.Namespace) -> int:
         print(preflight.model_dump_json(indent=2), flush=True)
         sys_prompt, user_prompt = await _build_round_one_prompt(
             settings,
+            scenario_id=args.scenario,
             agents=args.agents,
             rounds=args.rounds,
             seed=args.seed,
@@ -262,15 +237,6 @@ async def _main_async(args: argparse.Namespace) -> int:
 
     settings = get_settings()
     await schema_mod.init_db(settings.sqlite_path)
-    req = SimulationRunRequest(
-        scenario_id=args.scenario,
-        total_rounds=args.rounds,
-        agent_limit=args.agents,
-        random_seed=args.seed,
-        model_profile_id=args.model_profile_id,
-        run_arm="single_author_baseline",
-        llm_provider="lmstudio",
-    )
     preflight = await build_preflight_response(settings, req)
     print("=== preflight ===", flush=True)
     print(preflight.model_dump_json(indent=2), flush=True)

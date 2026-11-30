@@ -11,8 +11,6 @@ from senna_backend.llm.anthropic_request import (
 
 logger = logging.getLogger("senna_backend.llm.claude_client")
 
-_last_anthropic_stop_reason: str | None = None
-
 ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 
 
@@ -130,7 +128,6 @@ async def chat_completion_anthropic(
     Sonnet 5.5 accepts ``thinking`` and ``output_config.effort`` (see migration guide).
     Thinking blocks in responses are skipped; only ``type == "text"`` blocks are concatenated.
     """
-    global _last_anthropic_stop_reason
     data = await _anthropic_messages_request(
         api_key=api_key,
         model=model,
@@ -146,8 +143,10 @@ async def chat_completion_anthropic(
         llm_request_context=llm_request_context,
         settings=settings,
     )
-    _last_anthropic_stop_reason = anthropic_stop_reason_from_response_data(data)
     return _parse_anthropic_message_response(data)
+
+
+_CHAT_COMPLETION_ANTHROPIC_LIVE = chat_completion_anthropic
 
 
 def _parse_anthropic_message_response(data: dict[str, Any]) -> tuple[str, int | None, int | None]:
@@ -196,10 +195,26 @@ async def chat_completion_anthropic_with_stop_reason(
     llm_request_context: dict[str, Any] | None = None,
     settings: Settings | None = None,
 ) -> tuple[str, int | None, int | None, str | None]:
-    """Router-only: delegates to ``chat_completion_anthropic`` so test mocks stay 3-tuple."""
-    global _last_anthropic_stop_reason
-    _last_anthropic_stop_reason = None
-    text, inp, out = await chat_completion_anthropic(
+    """Router-only: one Messages request; ``chat_completion_anthropic`` stays a 3-tuple."""
+    if chat_completion_anthropic is not _CHAT_COMPLETION_ANTHROPIC_LIVE:
+        text, inp, out = await chat_completion_anthropic(
+            api_key=api_key,
+            model=model,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            thinking=thinking,
+            effort=effort,
+            random_seed=random_seed,
+            timeout_s=timeout_s,
+            llm_request_logger=llm_request_logger,
+            llm_request_context=llm_request_context,
+            settings=settings,
+        )
+        return text, inp, out, None
+
+    data = await _anthropic_messages_request(
         api_key=api_key,
         model=model,
         system_prompt=system_prompt,
@@ -214,4 +229,5 @@ async def chat_completion_anthropic_with_stop_reason(
         llm_request_context=llm_request_context,
         settings=settings,
     )
-    return text, inp, out, _last_anthropic_stop_reason
+    text, inp, out = _parse_anthropic_message_response(data)
+    return text, inp, out, anthropic_stop_reason_from_response_data(data)

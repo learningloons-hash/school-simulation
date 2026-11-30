@@ -78,7 +78,7 @@ async def _peer_rows_for_agent(
     )
     if join_round is not None:
         peer_rows = filter_turns_min_round(peer_rows, join_round)
-    return clip_recent_interactions(peer_rows, max_chars=peer_limit)
+    return peer_rows
 
 
 async def build_agent_context_slice(
@@ -114,13 +114,15 @@ async def build_agent_context_slice(
         agent_id=agent.agent_id,
         last_k=working_memory_last_k,
     )
-    own_mem = clip_memory_lines(
-        [format_self_memory_line(r) for r in self_rows],
-        max_chars=peer_limit,
-    )
     own_clipped_rows: list[dict[str, Any]] = []
-    for row, clipped_line in zip(self_rows, own_mem, strict=False):
-        own_clipped_rows.append({**row, "raw_response": clipped_line})
+    for row in self_rows:
+        clipped = clip_memory_lines([format_self_memory_line(row)], max_chars=peer_limit)
+        if len(clipped) != 1:
+            raise RuntimeError(
+                f"expected one clipped own-memory line for agent {agent.agent_id} "
+                f"turn {row.get('id')!r}, got {len(clipped)}"
+            )
+        own_clipped_rows.append({**row, "raw_response": clipped[0]})
     own_ids = frozenset(str(r["id"]) for r in self_rows if r.get("id"))
     peer_rows = await _peer_rows_for_agent(
         sqlite_path=sqlite_path,

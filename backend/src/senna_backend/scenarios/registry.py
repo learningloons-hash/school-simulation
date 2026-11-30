@@ -325,8 +325,17 @@ def _load_yaml_dir() -> dict[str, ScenarioConfig]:
 def _merged_registry() -> dict[str, ScenarioConfig]:
     global _MERGED
     if _MERGED is None:
+        from senna_backend.scenarios.synthetic_baseline_dry_run import (
+            SYNTHETIC_BASELINE_DRY_RUN_ID,
+            synthetic_baseline_dry_run_scenario,
+        )
+
         disk = _load_yaml_dir()
-        _MERGED = {**_SCENARIOS_FALLBACK, **disk}
+        _MERGED = {
+            **_SCENARIOS_FALLBACK,
+            **disk,
+            SYNTHETIC_BASELINE_DRY_RUN_ID: synthetic_baseline_dry_run_scenario(),
+        }
     return _MERGED
 
 

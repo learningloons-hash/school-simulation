@@ -1,31 +1,25 @@
-# M-BASELINE closeout (builder — correction pass 1)
+# M-BASELINE closeout (builder — correction pass 2)
 
 ## Branch / PR
 
 - Branch: `m-baseline-single-author`
 - PR: https://github.com/learningloons-hash/school-simulation/pull/22
-- Head SHA: `fe46d2a`
+- Head SHA: `9d51737`
 
 ## Part A
 
-- Peer window SQL cut + orchestrator union unchanged from first PR; weighted path now uses **filtered** `peer_candidate_cap` fetch for ranking while keeping **unfiltered** extended fetch for inclusion logging.
-- ADR-001 `interaction_last_k` cap text corrected to **12** (matches code).
+Unchanged from correction pass 1. Peer window SQL + orchestrator union; weighted path uses filtered `peer_candidate_cap` fetch for ranking.
 
-**Probe (coordinator re-check):** r2 `[8, 4×8]`, r3/r4 `[12, 4×8]`, cap1 == cap4 (per correction brief Part A pass).
-
-## Part B corrections (this commit)
+## Part B — correction pass 2
 
 | Item | Fix |
 |------|-----|
-| Union clip/dedupe | Own memory clipped like simulation; dedupe by turn id (peer clip wins) |
-| Preflight | Output = speaking × sim per-turn envelope; truncation warning per busiest round vs `single_author_max_tokens` |
-| LLM client | 3-tuple `chat_completion_anthropic` preserved; stop_reason via delegate + `_last_*` |
-| Memory context | `__single_author__` union inclusion batch per round |
-| `preflight_cost_for_request` | Added §9.3 wrapper in `preflight.py` |
-| `M_BASELINE_SPEC.md` | Full DRAFT v2 pasted spec (569 lines) |
-| Rater | `*Active: …*` membership line per round |
-| CLI `--dry-run` | Temp DB, synthetic scenario mapping, real union + prompt builder |
-| `raw_prompt` | SHA-256 + `single_author_round_call` pointer |
+| Stop-reason race | Removed `_last_openai_finish_reason` / `_last_anthropic_stop_reason`; router uses `chat_completion_*_with_stop_reason` return tuples (3-tuple `chat_completion_anthropic` contract unchanged). |
+| Union double-clip | Peer rows clipped once in `context_union` (no second `clip_recent_interactions`). |
+| Own-memory pairing | Per-row `clip_memory_lines` on `format_self_memory_line(row)`; `RuntimeError` if not exactly one line (no positional `zip(strict=False)`). |
+| §8.3 inclusion | `build_single_author_union_inclusion_records` records `retrieval_signals.union_seen_by` per turn; `recency_cut` / `char_truncated` not emitted meaningfully for `__single_author__`. |
+| CLI | `--scenario` honoured; default `synthetic_baseline_dry_run`; preflight/dry-run no longer hard-code `sq_reading_culture`. |
+| Style | `chat_completion_openai_compatible` wrapper moved out of mid-import block in `router.py`. |
 
 ## Suite (`backend`, `uv run --extra dev pytest -q`)
 
@@ -34,22 +28,31 @@
 | `main` @ `161bc53` | 673 | 15 | 2 |
 | this branch | **665** | **23** | 2 |
 
-**Failing nodeids only on this branch (vs `161bc53`):** 8 export-version pins expecting `EXPORT_VERSION == "14"` while bundle is **15** (`test_iteration28` convergence export field pin, `test_iteration29` …, `test_senna_iter40_likert` …, `test_senna_iter45` …, `test_senna_iter47` …, `test_senna_iter49` …, `test_senna_iter50` export pin, `test_senna_iter51` …). No other new failures vs main.
+**Failing nodeids only on this branch (vs `161bc53`):** 8 export-version pins expecting `EXPORT_VERSION == "14"` while bundle is **15**. No other new failures vs main.
 
-`test_arc11_ablation_reliability::test_preflight_anthropic_success_passes_silently` **passes** on this branch.
+`test_arc11_ablation_reliability::test_preflight_anthropic_success_passes_silently` **passes**.
 
 ## Preflight output (9 agents × 15 rounds, baseline arm)
 
 | | estimated_output_tokens |
 |---|---:|
-| Old formula (`speaking × single_author_max_tokens//2`) | 1,105,920 |
-| After correction (`speaking × llm_max_tokens//2` envelope) | 33,750 |
-| Busiest-round truncation check | ~4,608 vs cap 16,384 (no false warn) |
+| Wrong formula (`speaking × single_author_max_tokens//2`) | 1,105,920 |
+| Corrected (`speaking × llm_max_tokens//2` per-turn envelope) | **69,120** |
 
-## Baseline union (fake-model spot checks)
+## C1 evidence (fake LLM, 9 agents, full round-robin, `peer_context_max_chars=1200`)
 
-- Post-fix union uses clipped peer/own lines only; dedupe prefers peer clip; inclusion log written for `__single_author__`.
-- Reviewers re-run W/C probes on fake baseline (max union line ≤ 1,200 + tag overhead, no `<state>` in union text).
+Builder probe at union build time *before* the round’s turns exist (incremental DB states after 1/2/3 completed rounds):
+
+| Union @ round | Union item count | Agent-received dedupe set |
+|---:|---:|---:|
+| r2 | 9 | 9 (match) |
+| r3 | 18 | 18 (match) |
+| r4 | 18 | 18 (match) |
+
+- Clipped union bodies match per-agent peer/own rows turn-for-turn (no second truncate marker).
+- `seen_by` tags present on every union line; max observed union line length ≤ 1,200; no `<state>` in union bodies (stub responses without state block).
+
+Reviewers re-check on fake baseline.
 
 ## Compliance
 

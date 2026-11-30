@@ -376,7 +376,7 @@ async def run_single_author_task(
             round_number=round_number,
             union_turn_rows=ctx_union.union_turn_rows,
             candidate_turn_rows=list(candidate_rows.values()),
-            peer_limit=peer_context_max_chars,
+            turn_scope_by_id=ctx_union.turn_scope_by_id,
         )
         if inclusion_records:
             from dataclasses import asdict
