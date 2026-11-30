@@ -23,7 +23,11 @@ from senna_backend.llm.single_author_prompt import (
 )
 from senna_backend.llm.prompt_templates import build_system_prompt
 from senna_backend.scenarios.registry import get_scenario
-from senna_backend.scenarios.synthetic_baseline_dry_run import SYNTHETIC_BASELINE_DRY_RUN_ID
+from senna_backend.scenarios.synthetic_baseline_dry_run import (
+    SYNTHETIC_BASELINE_DRY_RUN_ID,
+    synthetic_baseline_dry_run_scenario,
+)
+from senna_backend.scenarios.registry import ScenarioConfig
 from senna_backend.simulation.orchestrator import _group_labels_for_persona
 from senna_backend.simulation.context_union import build_round_context_union
 from senna_backend.simulation.interaction_policy import apply_turn_order, build_interaction_policy
@@ -34,6 +38,28 @@ from senna_backend.simulation.orchestrator import (
     _policy_event_for_round,
 )
 from senna_backend.simulation.roster_windows import resolve_activity_windows, windowing_active
+
+
+def _resolve_baseline_scenario(scenario_id: str, *, cli_dry_run: bool) -> ScenarioConfig:
+    if scenario_id == SYNTHETIC_BASELINE_DRY_RUN_ID:
+        if not cli_dry_run:
+            print(
+                f"Scenario {SYNTHETIC_BASELINE_DRY_RUN_ID!r} is for CLI --dry-run only "
+                "(not registered in GET /scenarios). Choose a built-in scenario id to queue a run.",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
+        return synthetic_baseline_dry_run_scenario()
+    try:
+        return get_scenario(scenario_id)
+    except KeyError:
+        print(f"Unknown scenario_id: {scenario_id!r}", file=sys.stderr)
+        print(
+            "Use a built-in scenario id from GET /scenarios, or "
+            f"{SYNTHETIC_BASELINE_DRY_RUN_ID!r} with --dry-run.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -60,7 +86,7 @@ async def _build_round_one_prompt(
     rounds: int,
     seed: int,
 ) -> tuple[str, str]:
-    scenario = get_scenario(scenario_id)
+    scenario = _resolve_baseline_scenario(scenario_id, cli_dry_run=True)
     personas = list(scenario.personas[: max(1, agents)])
     while len(personas) < agents:
         personas.append(scenario.personas[len(personas) % len(scenario.personas)])
@@ -213,6 +239,7 @@ def _simulation_run_request(args: argparse.Namespace) -> SimulationRunRequest:
 
 
 async def _main_async(args: argparse.Namespace) -> int:
+    _resolve_baseline_scenario(args.scenario, cli_dry_run=args.dry_run)
     req = _simulation_run_request(args)
     if args.dry_run:
         settings = get_settings()

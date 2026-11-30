@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -14,7 +15,11 @@ from senna_backend.llm.routing_policies import (
     routing_policy_from_mode,
 )
 
+logger = logging.getLogger(__name__)
+
 LLMProvider = Literal["lmstudio", "anthropic"]
+
+_BASELINE_STOP_REASON_CALL_SITES = frozenset({"single_author_round"})
 
 
 @dataclass(frozen=True)
@@ -124,20 +129,37 @@ async def llm_complete(
             random_seed=anthropic_random_seed,
         )
         effective_max = sonnet_55_effective_max_tokens(anthropic_model, max_tokens, llm_call_site)
-        t, inp, out, stop_reason = await claude_client.chat_completion_anthropic_with_stop_reason(
-            api_key=anthropic_api_key,
-            model=anthropic_model,
-            system_prompt=system_text,
-            user_prompt=user_text,
-            temperature=temperature,
-            max_tokens=effective_max,
-            thinking=wire_thinking,
-            effort=wire_effort,
-            random_seed=wire_seed,
-            llm_request_logger=request_logger,
-            llm_request_context=ctx,
-            settings=settings,
-        )
+        if llm_call_site in _BASELINE_STOP_REASON_CALL_SITES:
+            t, inp, out, stop_reason = await claude_client.chat_completion_anthropic_with_stop_reason(
+                api_key=anthropic_api_key,
+                model=anthropic_model,
+                system_prompt=system_text,
+                user_prompt=user_text,
+                temperature=temperature,
+                max_tokens=effective_max,
+                thinking=wire_thinking,
+                effort=wire_effort,
+                random_seed=wire_seed,
+                llm_request_logger=request_logger,
+                llm_request_context=ctx,
+                settings=settings,
+            )
+        else:
+            t, inp, out = await claude_client.chat_completion_anthropic(
+                api_key=anthropic_api_key,
+                model=anthropic_model,
+                system_prompt=system_text,
+                user_prompt=user_text,
+                temperature=temperature,
+                max_tokens=effective_max,
+                thinking=wire_thinking,
+                effort=wire_effort,
+                random_seed=wire_seed,
+                llm_request_logger=request_logger,
+                llm_request_context=ctx,
+                settings=settings,
+            )
+            stop_reason = None
         return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)
 
     request_logger.append(
@@ -164,4 +186,11 @@ async def llm_complete(
     else:
         t, inp, out = raw  # type: ignore[misc]
         stop_reason = None
+        if llm_call_site in _BASELINE_STOP_REASON_CALL_SITES:
+            stop_reason = "unknown"
+            logger.warning(
+                "OpenAI-compatible chat completion returned 3-tuple without stop_reason "
+                "(call_site=%s); treating stop_reason as 'unknown' for baseline truncation checks",
+                llm_call_site,
+            )
     return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)

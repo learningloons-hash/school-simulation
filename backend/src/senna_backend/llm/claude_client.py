@@ -146,9 +146,6 @@ async def chat_completion_anthropic(
     return _parse_anthropic_message_response(data)
 
 
-_CHAT_COMPLETION_ANTHROPIC_LIVE = chat_completion_anthropic
-
-
 def _parse_anthropic_message_response(data: dict[str, Any]) -> tuple[str, int | None, int | None]:
     parts = data.get("content") or []
     texts: list[str] = []
@@ -195,25 +192,7 @@ async def chat_completion_anthropic_with_stop_reason(
     llm_request_context: dict[str, Any] | None = None,
     settings: Settings | None = None,
 ) -> tuple[str, int | None, int | None, str | None]:
-    """Router-only: one Messages request; ``chat_completion_anthropic`` stays a 3-tuple."""
-    if chat_completion_anthropic is not _CHAT_COMPLETION_ANTHROPIC_LIVE:
-        text, inp, out = await chat_completion_anthropic(
-            api_key=api_key,
-            model=model,
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            thinking=thinking,
-            effort=effort,
-            random_seed=random_seed,
-            timeout_s=timeout_s,
-            llm_request_logger=llm_request_logger,
-            llm_request_context=llm_request_context,
-            settings=settings,
-        )
-        return text, inp, out, None
-
+    """Router / single-author baseline: one Messages request (includes ``stop_reason``)."""
     data = await _anthropic_messages_request(
         api_key=api_key,
         model=model,

@@ -1,10 +1,10 @@
-# M-BASELINE closeout (builder — correction pass 2)
+# M-BASELINE closeout (builder — correction pass 3)
 
 ## Branch / PR
 
 - Branch: `m-baseline-single-author`
 - PR: https://github.com/learningloons-hash/school-simulation/pull/22
-- Head SHA: `2a4999c` (code fix `7098964`)
+- Head SHA: *(see tip commit on branch)*
 
 ## Part A
 
@@ -20,6 +20,15 @@ Unchanged from correction pass 1. Peer window SQL + orchestrator union; weighted
 | §8.3 inclusion | `build_single_author_union_inclusion_records` records `retrieval_signals.union_seen_by` per turn; `recency_cut` / `char_truncated` not emitted meaningfully for `__single_author__`. |
 | CLI | `--scenario` honoured; default `synthetic_baseline_dry_run`; preflight/dry-run no longer hard-code `sq_reading_culture`. |
 | Style | `chat_completion_openai_compatible` wrapper moved out of mid-import block in `router.py`. |
+
+## Part B — correction pass 3 (cleanup)
+
+| Item | Fix |
+|------|-----|
+| Synthetic scenario scope | Removed `synthetic_baseline_dry_run` from `registry._merged_registry`; GET `/scenarios` stays **11** builtins. CLI loads it via `synthetic_baseline_dry_run.py` (`--dry-run` default only; queue rejects CLI-only id). |
+| Anthropic test patch | Removed `_CHAT_COMPLETION_ANTHROPIC_LIVE` monkeypatch probe. `llm_complete` uses 3-tuple `chat_completion_anthropic` except `llm_call_site=single_author_round`, which uses `with_stop_reason` (so Arc11 preflight patches still hit the 3-tuple path). |
+| OpenAI 3-tuple mock | On `single_author_round`, 3-tuple OpenAI-compatible results set `stop_reason='unknown'` and log a warning (simulation call sites unchanged → `stop_reason` remains `None`). |
+| CLI errors | Unknown `--scenario` → stderr message + exit **1** (no API traceback). |
 
 ## Suite (`backend`, `uv run --extra dev pytest -q`)
 
