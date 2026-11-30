@@ -185,8 +185,7 @@ def estimate_run_preflight(
         openai_compat_llm = llm_turns
 
     if arm == "single_author_baseline":
-        avg_out_cap = int(single_author_max_tokens or 16384)
-        avg_out = max(64, min(avg_out_cap, 65536)) // 2
+        avg_out = max(64, min(int(llm_max_tokens), 8192)) // 2
         bound_agents = (
             max(active_counts_per_round) if active_counts_per_round else max(per_round, agents)
         )
@@ -250,10 +249,19 @@ def estimate_run_preflight(
         warnings.append(warnings_extra_reflection)
     if arm == "single_author_baseline":
         cap = int(single_author_max_tokens or 16384)
-        if est_out > cap:
+        per_round_speaking = [
+            (
+                int(active_counts_per_round[i - 1])
+                if active_counts_per_round is not None and i - 1 < len(active_counts_per_round)
+                else per_round
+            )
+            for i in range(1, rounds + 1)
+        ]
+        worst_round_out = max((n * avg_out for n in per_round_speaking), default=0)
+        if worst_round_out > cap:
             warnings.append(
-                f"preflight: estimated round output (~{est_out} tokens across speaking turns) "
-                f"exceeds single_author_max_tokens={cap}; truncation risk."
+                f"preflight: estimated single-author round output (~{worst_round_out} tokens for "
+                f"the busiest round) exceeds single_author_max_tokens={cap}; truncation risk."
             )
         if context_window and est_in > int(context_window * 0.75):
             warnings.append(
@@ -407,3 +415,53 @@ def _build_warnings(
 def preflight_cost_for_estimate(est: PreflightEstimate) -> float:
     """M5 hook: USD envelope from a preflight estimate snapshot."""
     return float(est.estimated_cost_usd)
+
+
+def preflight_cost_for_request(
+    req: Any,
+    settings: Any,
+    *,
+    profile_resolution: RunProfileResolution,
+    agent_count: int,
+    fidelity_tiers: list[int],
+    llm_provider: str,
+    active_counts_per_round: list[int] | None = None,
+    likert_self_report_enabled: bool = False,
+    importance_scoring_enabled: bool = False,
+    importance_scoring_mode: str = "per_turn",
+    weighted_retrieval_enabled: bool = False,
+    memory_embedding_model: str = "",
+    reflection_enabled: bool = False,
+) -> float:
+    """M5 hook (§9.3): USD envelope from a run request without queueing."""
+    llm_max_tokens = req.max_tokens if getattr(req, "max_tokens", None) is not None else settings.llm_max_tokens
+    from senna_backend.llm.anthropic_request import SONNET_55_MAX_TOKENS_SINGLE_AUTHOR_ROUND
+
+    sa_max = (
+        req.single_author_max_tokens
+        if getattr(req, "single_author_max_tokens", None) is not None
+        else SONNET_55_MAX_TOKENS_SINGLE_AUTHOR_ROUND
+    )
+    est = estimate_run_preflight(
+        total_rounds=req.total_rounds,
+        agent_count=agent_count,
+        simulation_mode=req.simulation_mode,
+        speakers_per_round=req.speakers_per_round,
+        fidelity_tiers=fidelity_tiers,
+        llm_provider=llm_provider,
+        profile_resolution=profile_resolution,
+        llm_max_tokens=llm_max_tokens,
+        round_summary_enabled=settings.round_summary_enabled,
+        peer_context_max_chars=settings.peer_context_max_chars,
+        working_memory_last_k=settings.working_memory_last_k,
+        run_arm=getattr(req, "run_arm", "simulation"),
+        single_author_max_tokens=sa_max,
+        likert_self_report_enabled=likert_self_report_enabled,
+        importance_scoring_enabled=importance_scoring_enabled,
+        importance_scoring_mode=importance_scoring_mode,
+        weighted_retrieval_enabled=weighted_retrieval_enabled,
+        memory_embedding_model=memory_embedding_model,
+        reflection_enabled=reflection_enabled,
+        active_counts_per_round=active_counts_per_round,
+    )
+    return preflight_cost_for_estimate(est)

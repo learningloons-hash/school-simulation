@@ -8,7 +8,12 @@ from senna_backend.llm.anthropic_request import (
 )
 from senna_backend.llm import claude_client
 from senna_backend.llm.llm_request_log import resolve_llm_request_logger
-from senna_backend.llm.openai_compatible_client import chat_completion_openai_compatible
+from senna_backend.llm import openai_compatible_client as oai_client
+async def chat_completion_openai_compatible(
+    **kwargs: Any,
+) -> tuple[str, int | None, int | None]:
+    """Re-exported on ``router`` so tests can patch LM Studio completions."""
+    return await oai_client.chat_completion_openai_compatible(**kwargs)
 from senna_backend.llm.routing_policies import (
     resolve_effective_provider as _resolve_effective_provider_for_policy,
     routing_policy_from_mode,
@@ -117,7 +122,7 @@ async def llm_complete(
             random_seed=anthropic_random_seed,
         )
         effective_max = sonnet_55_effective_max_tokens(anthropic_model, max_tokens, llm_call_site)
-        t, inp, out, stop_reason = await claude_client.chat_completion_anthropic(
+        t, inp, out, stop_reason = await claude_client.chat_completion_anthropic_with_stop_reason(
             api_key=anthropic_api_key,
             model=anthropic_model,
             system_prompt=system_text,
@@ -152,4 +157,5 @@ async def llm_complete(
         max_tokens=max_tokens,
         api_key=openai_compatible_api_key or None,
     )
-    return LLMCompletion(text=t, input_tokens=inp, output_tokens=out)
+    stop_reason = oai_client._last_openai_finish_reason
+    return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)

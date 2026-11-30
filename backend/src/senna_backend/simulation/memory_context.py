@@ -294,3 +294,52 @@ def merge_group_addressed_summary(
         **memory_summary,
         **group_addressed,
     }
+
+
+SINGLE_AUTHOR_OBSERVER_ID = "__single_author__"
+
+
+def build_single_author_union_inclusion_records(
+    *,
+    round_number: int,
+    union_turn_rows: list[dict[str, Any]],
+    candidate_turn_rows: list[dict[str, Any]],
+    peer_limit: int,
+) -> list[InclusionRecord]:
+    """Inclusion rows for the collective context union (M-BASELINE §8.3)."""
+    union_ids = {str(r.get("id") or "") for r in union_turn_rows if r.get("id")}
+    records: list[InclusionRecord] = []
+    for turn in candidate_turn_rows:
+        turn_id = str(turn.get("id") or "")
+        if not turn_id:
+            continue
+        target_scope = str(turn.get("target_scope") or "agent")
+        if turn_id not in union_ids:
+            records.append(
+                InclusionRecord(
+                    round_number=round_number,
+                    observer_agent_id=SINGLE_AUTHOR_OBSERVER_ID,
+                    candidate_turn_id=turn_id,
+                    included=False,
+                    exclusion_reason="recency_cut",
+                    target_scope=target_scope,
+                    char_truncated=False,
+                )
+            )
+            continue
+        clip = prepare_peer_response_for_prompt_with_meta(
+            str(turn.get("raw_response") or ""),
+            max_chars=peer_limit,
+        )
+        records.append(
+            InclusionRecord(
+                round_number=round_number,
+                observer_agent_id=SINGLE_AUTHOR_OBSERVER_ID,
+                candidate_turn_id=turn_id,
+                included=True,
+                exclusion_reason="char_budget_truncated" if clip.truncated else None,
+                target_scope=target_scope,
+                char_truncated=clip.truncated,
+            )
+        )
+    return records

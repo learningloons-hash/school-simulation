@@ -1236,6 +1236,13 @@ async def run_simulation_task(
                         simulation_id=simulation_id,
                         last_k=peer_candidate_cap,
                     )
+                    peer_candidate_filtered = await get_recent_interactions(
+                        sqlite_path,
+                        simulation_id=simulation_id,
+                        last_k=peer_candidate_cap,
+                        before_round=round_number,
+                        exclude_agent_id=agent.agent_id,
+                    )
                     recent_raw = await get_recent_interactions(
                         sqlite_path,
                         simulation_id=simulation_id,
@@ -1252,8 +1259,16 @@ async def run_simulation_task(
                         network_neighbors=network_neighbors,
                         round_speaker_ids=spoke_ids,
                     )
+                    visible_for_rank, _ = partition_turns_by_visibility(
+                        peer_candidate_filtered,
+                        agent,
+                        interaction_policy,
+                        effective_visibility=effective_visibility,
+                        network_neighbors=network_neighbors,
+                        round_speaker_ids=spoke_ids,
+                    )
                     peer_pool = _peer_turns_for_prompt(
-                        visible_for_log,
+                        visible_for_rank,
                         observer_agent_id=agent.agent_id,
                         round_number=round_number,
                     )

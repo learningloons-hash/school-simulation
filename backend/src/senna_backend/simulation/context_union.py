@@ -23,7 +23,7 @@ class AgentContextSlice:
     agent_id: str
     own_turn_ids: frozenset[str]
     peer_turn_ids: frozenset[str]
-    own_rows: list[dict[str, Any]]
+    own_clipped_rows: list[dict[str, Any]]
     peer_rows: list[dict[str, Any]]
     summary_texts: list[str]
     summary_rounds: list[int]
@@ -37,6 +37,7 @@ class ContextUnionBuild:
     summary_lines: list[str]
     turn_scope_by_id: dict[str, frozenset[str]]
     summary_scope_by_round: dict[int, frozenset[str]]
+    union_turn_rows: list[dict[str, Any]]
     per_agent: dict[str, AgentContextSlice]
 
 
@@ -117,6 +118,9 @@ async def build_agent_context_slice(
         [format_self_memory_line(r) for r in self_rows],
         max_chars=peer_limit,
     )
+    own_clipped_rows: list[dict[str, Any]] = []
+    for row, clipped_line in zip(self_rows, own_mem, strict=False):
+        own_clipped_rows.append({**row, "raw_response": clipped_line})
     own_ids = frozenset(str(r["id"]) for r in self_rows if r.get("id"))
     peer_rows = await _peer_rows_for_agent(
         sqlite_path=sqlite_path,
@@ -148,16 +152,42 @@ async def build_agent_context_slice(
             summary_rounds.append(rnd)
             summary_texts.append(str(row["summary_text"]))
 
-    _ = own_mem  # clipped in union assembly
     return AgentContextSlice(
         agent_id=agent.agent_id,
         own_turn_ids=own_ids,
         peer_turn_ids=peer_ids,
-        own_rows=self_rows,
+        own_clipped_rows=own_clipped_rows,
         peer_rows=peer_rows,
         summary_texts=summary_texts,
         summary_rounds=summary_rounds,
     )
+
+
+def _merge_union_turns(
+    per_agent: dict[str, AgentContextSlice],
+) -> tuple[dict[str, frozenset[str]], dict[str, dict[str, Any]]]:
+    """Dedupe by turn id; peer clip wins over own-memory clip when both apply."""
+    turn_scope: dict[str, frozenset[str]] = {}
+    turn_meta: dict[str, dict[str, Any]] = {}
+
+    for agent_id, slice_ in per_agent.items():
+        for row in slice_.peer_rows:
+            tid = str(row.get("id") or "")
+            if not tid:
+                continue
+            turn_scope[tid] = turn_scope.get(tid, frozenset()) | {agent_id}
+            turn_meta[tid] = dict(row)
+
+    for agent_id, slice_ in per_agent.items():
+        for row in slice_.own_clipped_rows:
+            tid = str(row.get("id") or "")
+            if not tid:
+                continue
+            turn_scope[tid] = turn_scope.get(tid, frozenset()) | {agent_id}
+            if tid not in turn_meta:
+                turn_meta[tid] = dict(row)
+
+    return turn_scope, turn_meta
 
 
 async def build_round_context_union(
@@ -204,16 +234,7 @@ async def build_round_context_union(
             join_round=jr,
         )
 
-    turn_scope: dict[str, frozenset[str]] = {}
-    turn_body: dict[str, dict[str, Any]] = {}
-    for agent_id, slice_ in per_agent.items():
-        for row in list(slice_.own_rows) + list(slice_.peer_rows):
-            tid = str(row.get("id") or "")
-            if not tid:
-                continue
-            turn_body.setdefault(tid, row)
-            turn_scope.setdefault(tid, frozenset())
-            turn_scope[tid] = frozenset(set(turn_scope[tid]) | {agent_id})
+    turn_scope, turn_meta = _merge_union_turns(per_agent)
 
     summary_scope: dict[int, frozenset[str]] = {}
     summary_text: dict[int, str] = {}
@@ -224,7 +245,7 @@ async def build_round_context_union(
             summary_scope[rnd] = frozenset(set(summary_scope[rnd]) | {agent_id})
 
     ordered_turns = sorted(
-        turn_body.values(),
+        turn_meta.values(),
         key=lambda t: (int(t.get("round_number") or 0), int(t.get("turn_index") or 0)),
     )
     union_turn_lines = [
@@ -247,5 +268,6 @@ async def build_round_context_union(
         summary_lines=summary_lines,
         turn_scope_by_id=turn_scope,
         summary_scope_by_round=summary_scope,
+        union_turn_rows=ordered_turns,
         per_agent=per_agent,
     )

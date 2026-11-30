@@ -13,6 +13,7 @@ from typing import Any
 from senna_backend.config import get_settings
 from senna_backend.db.repo import (
     delete_agent_turns_for_round,
+    insert_agent_context_inclusion_batch,
     insert_agent_state_snapshot,
     insert_agent_turn,
     insert_global_state_snapshot,
@@ -44,6 +45,7 @@ from senna_backend.roster.csv_roster import personas_for_run as build_personas_f
 from senna_backend.scenarios.registry import PersonaTemplate, ScenarioConfig, get_scenario
 from senna_backend.simulation.agent_context import attribute_sections_for_snapshot
 from senna_backend.simulation.context_union import build_round_context_union
+from senna_backend.simulation.memory_context import build_single_author_union_inclusion_records
 from senna_backend.simulation.interaction_policy import (
     VisibilityPolicy,
     apply_turn_order,
@@ -364,6 +366,34 @@ async def run_single_author_task(
             roster_windowing=roster_windowing,
         )
 
+        candidate_rows: dict[str, dict[str, Any]] = {}
+        for slice_ in ctx_union.per_agent.values():
+            for row in slice_.own_clipped_rows + slice_.peer_rows:
+                tid = str(row.get("id") or "")
+                if tid:
+                    candidate_rows[tid] = dict(row)
+        inclusion_records = build_single_author_union_inclusion_records(
+            round_number=round_number,
+            union_turn_rows=ctx_union.union_turn_rows,
+            candidate_turn_rows=list(candidate_rows.values()),
+            peer_limit=peer_context_max_chars,
+        )
+        if inclusion_records:
+            from dataclasses import asdict
+
+            try:
+                await insert_agent_context_inclusion_batch(
+                    sqlite_path,
+                    simulation_id=simulation_id,
+                    records=[asdict(r) for r in inclusion_records],
+                )
+            except Exception:
+                logger.exception(
+                    "single_author memory context logging failed sim=%s round=%s",
+                    simulation_id[:12],
+                    round_number,
+                )
+
         slots: list[SingleAuthorSlot] = []
         expected_slots: list[tuple[int, str]] = []
         for turn_index, agent in enumerate(round_agents, start=1):
@@ -480,8 +510,10 @@ async def run_single_author_task(
         completion: LLMCompletion | None = None
         round_in_tok: int | None = None
         round_out_tok: int | None = None
+        successful_round_call_id: str | None = None
 
         for attempt in (1, 2):
+            round_call_id = uuid.uuid4().hex
             llm_error = False
             response_text: str | None = None
             in_tok: int | None = None
@@ -541,7 +573,7 @@ async def run_single_author_task(
 
             await insert_single_author_round_call(
                 sqlite_path,
-                call_id=uuid.uuid4().hex,
+                call_id=round_call_id,
                 simulation_id=simulation_id,
                 round_number=round_number,
                 attempt=attempt,
@@ -567,6 +599,7 @@ async def run_single_author_task(
             )
             if not failed:
                 round_succeeded = True
+                successful_round_call_id = round_call_id
                 round_in_tok = in_tok
                 round_out_tok = out_tok
                 if in_tok is not None:
@@ -603,6 +636,11 @@ async def run_single_author_task(
         round_wall_ms = int((time.perf_counter() - round_start) * 1000)
         round_conflict_events = 0
         parse_by_key = {(p.turn_index, p.agent_id): p for p in parsed.turns}
+        raw_prompt_ref = (
+            f"sha256:{prompt_sha};single_author_round_call:{successful_round_call_id}"
+            if successful_round_call_id
+            else f"sha256:{prompt_sha}"
+        )
 
         for turn_index, agent in enumerate(round_agents, start=1):
             parsed_turn = parse_by_key.get((turn_index, agent.agent_id))
@@ -638,7 +676,7 @@ async def run_single_author_task(
                 target_agent_id=interaction_plan.target_agent_id,
                 target_agent_name=interaction_plan.target_agent_name,
                 intent_tag=interaction_plan.intent_tag,
-                raw_prompt=raw_prompt,
+                raw_prompt=raw_prompt_ref,
                 raw_response=raw_response,
                 latency_ms=round_wall_ms if turn_index == 1 else 0,
                 group_ids=agent.persona.groups,

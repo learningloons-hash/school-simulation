@@ -6,6 +6,8 @@ import httpx
 
 logger = logging.getLogger("senna_backend.llm.openai_compatible_client")
 
+_last_openai_finish_reason: str | None = None
+
 
 def _format_openai_compatible_error_body(status_code: int, text: str) -> str:
     text = (text or "").strip()
@@ -76,6 +78,10 @@ async def chat_completion_openai_compatible(
             raise RuntimeError(f"OpenAI-compatible HTTP {resp.status_code}: {detail}")
 
         data = resp.json()
+        global _last_openai_finish_reason
+        finish = openai_finish_reason_from_response_data(data)
+        _last_openai_finish_reason = "max_tokens" if finish == "length" else finish
+
         msg = data["choices"][0]["message"]
 
         content = msg.get("content")
@@ -107,3 +113,24 @@ async def chat_completion_openai_compatible(
                 inp_t, out_t = None, None
 
         return text_out, inp_t, out_t
+
+
+def openai_finish_reason_from_response_data(data: dict[str, Any]) -> str | None:
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return None
+    first = choices[0]
+    if not isinstance(first, dict):
+        return None
+    fr = first.get("finish_reason")
+    return fr if isinstance(fr, str) else None
+
+
+async def chat_completion_openai_compatible_with_stop_reason(
+    **kwargs: Any,
+) -> tuple[str, int | None, int | None, str | None]:
+    """Router-only: delegates to the 3-tuple API so test mocks stay compatible."""
+    global _last_openai_finish_reason
+    _last_openai_finish_reason = None
+    text, inp, out = await chat_completion_openai_compatible(**kwargs)
+    return text, inp, out, _last_openai_finish_reason
