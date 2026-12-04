@@ -1,0 +1,310 @@
+{
+ "_generated_from": "main @ afb91d7 (msampling-golden worktree)",
+ "_senna_backend": "afb91d7",
+ "children": [
+  {
+   "status": "completed",
+   "snapshot": {
+    "random_seed": 9101,
+    "total_rounds": 2,
+    "agent_limit": 4,
+    "sampling_strategy": "full_census",
+    "sampling_audit": {
+     "per_agent": [
+      {
+       "agent_id": "ms_alder_000",
+       "degree_centrality": 0.0,
+       "implementation_posture": "active_sense_maker",
+       "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+       "role": "Lead",
+       "tier": 1
+      },
+      {
+       "agent_id": "ms_bracken_001",
+       "degree_centrality": 0.0,
+       "implementation_posture": "compliant_implementer",
+       "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+       "role": "Coordinator",
+       "tier": 1
+      },
+      {
+       "agent_id": "ms_cobalt_002",
+       "degree_centrality": 0.0,
+       "implementation_posture": "selective_adopter",
+       "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+       "role": "Coordinator",
+       "tier": 1
+      },
+      {
+       "agent_id": "ms_dunlin_003",
+       "degree_centrality": 0.0,
+       "implementation_posture": "active_sense_maker",
+       "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+       "role": "Mentor",
+       "tier": 1
+      }
+     ],
+     "sampling_strategy": "full_census",
+     "scenario_roles_not_represented": [],
+     "scenario_roles_ordered": [
+      "Lead",
+      "Coordinator",
+      "Mentor"
+     ],
+     "tier_counts": {
+      "1": 4,
+      "2": 0,
+      "3": 0
+     }
+    },
+    "model_profile_id": null,
+    "model_profile_resolved_id": "local_lmstudio_default",
+    "llm_provider": "lmstudio",
+    "interaction_policy": {
+     "interaction_overlay": "none",
+     "interaction_visibility": "full",
+     "network_visibility_fallback": false,
+     "policy_version": "1",
+     "turn_order_policy": "round_robin",
+     "visibility_effective": "full",
+     "visibility_policy": "full"
+    },
+    "preflight": {
+     "anthropic_llm_turns": 0,
+     "context_pressure_ratio": null,
+     "context_window": null,
+     "estimated_cost_usd": 0.0,
+     "estimated_input_tokens": 20000,
+     "estimated_output_tokens": 4096,
+     "heuristic_turns": 0,
+     "llm_turns": 8,
+     "openai_compatible_llm_turns": 8,
+     "total_speaking_turns": 8
+    },
+    "simulation_mode": "full_round_robin"
+   },
+   "experiment": {
+    "run_label": "census",
+    "step_index": 0
+   },
+   "speaking_order": [
+    [
+     1,
+     1,
+     "ms_alder_000",
+     "broadcast",
+     null
+    ],
+    [
+     1,
+     2,
+     "ms_bracken_001",
+     "reply",
+     "ms_alder_000"
+    ],
+    [
+     1,
+     3,
+     "ms_cobalt_002",
+     "reply",
+     "ms_bracken_001"
+    ],
+    [
+     1,
+     4,
+     "ms_dunlin_003",
+     "meeting_note",
+     null
+    ],
+    [
+     2,
+     1,
+     "ms_alder_000",
+     "broadcast",
+     null
+    ],
+    [
+     2,
+     2,
+     "ms_bracken_001",
+     "reply",
+     "ms_alder_000"
+    ],
+    [
+     2,
+     3,
+     "ms_cobalt_002",
+     "reply",
+     "ms_bracken_001"
+    ],
+    [
+     2,
+     4,
+     "ms_dunlin_003",
+     "meeting_note",
+     null
+    ]
+   ]
+  },
+  {
+   "status": "completed",
+   "snapshot": {
+    "random_seed": 9101,
+    "total_rounds": 2,
+    "agent_limit": 4,
+    "sampling_strategy": "role_stratified",
+    "sampling_audit": {
+     "per_agent": [
+      {
+       "agent_id": "ms_alder_000",
+       "degree_centrality": 0.0,
+       "implementation_posture": "active_sense_maker",
+       "rationale": "role_stratified: Tier 1 representative for role 'Lead' (first matching slot in run order)",
+       "role": "Lead",
+       "tier": 1
+      },
+      {
+       "agent_id": "ms_bracken_001",
+       "degree_centrality": 0.0,
+       "implementation_posture": "compliant_implementer",
+       "rationale": "role_stratified: Tier 1 representative for role 'Coordinator' (first matching slot in run order)",
+       "role": "Coordinator",
+       "tier": 1
+      },
+      {
+       "agent_id": "ms_cobalt_002",
+       "degree_centrality": 0.0,
+       "implementation_posture": "selective_adopter",
+       "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+       "role": "Coordinator",
+       "tier": 2
+      },
+      {
+       "agent_id": "ms_dunlin_003",
+       "degree_centrality": 0.0,
+       "implementation_posture": "active_sense_maker",
+       "rationale": "role_stratified: Tier 1 representative for role 'Mentor' (first matching slot in run order)",
+       "role": "Mentor",
+       "tier": 1
+      }
+     ],
+     "sampling_strategy": "role_stratified",
+     "scenario_roles_not_represented": [],
+     "scenario_roles_ordered": [
+      "Lead",
+      "Coordinator",
+      "Mentor"
+     ],
+     "tier_counts": {
+      "1": 3,
+      "2": 1,
+      "3": 0
+     }
+    },
+    "model_profile_id": null,
+    "model_profile_resolved_id": "local_lmstudio_default",
+    "llm_provider": "lmstudio",
+    "interaction_policy": {
+     "interaction_overlay": "none",
+     "interaction_visibility": "full",
+     "network_visibility_fallback": false,
+     "policy_version": "1",
+     "turn_order_policy": "round_robin",
+     "visibility_effective": "full",
+     "visibility_policy": "full"
+    },
+    "preflight": {
+     "anthropic_llm_turns": 0,
+     "context_pressure_ratio": null,
+     "context_window": null,
+     "estimated_cost_usd": 0.0,
+     "estimated_input_tokens": 20000,
+     "estimated_output_tokens": 4096,
+     "heuristic_turns": 0,
+     "llm_turns": 8,
+     "openai_compatible_llm_turns": 8,
+     "total_speaking_turns": 8
+    },
+    "simulation_mode": "full_round_robin"
+   },
+   "experiment": {
+    "run_label": "strat",
+    "step_index": 1
+   },
+   "speaking_order": [
+    [
+     1,
+     1,
+     "ms_alder_000",
+     "broadcast",
+     null
+    ],
+    [
+     1,
+     2,
+     "ms_bracken_001",
+     "reply",
+     "ms_alder_000"
+    ],
+    [
+     1,
+     3,
+     "ms_cobalt_002",
+     "reply",
+     "ms_bracken_001"
+    ],
+    [
+     1,
+     4,
+     "ms_dunlin_003",
+     "meeting_note",
+     null
+    ],
+    [
+     2,
+     1,
+     "ms_alder_000",
+     "broadcast",
+     null
+    ],
+    [
+     2,
+     2,
+     "ms_bracken_001",
+     "reply",
+     "ms_alder_000"
+    ],
+    [
+     2,
+     3,
+     "ms_cobalt_002",
+     "reply",
+     "ms_bracken_001"
+    ],
+    [
+     2,
+     4,
+     "ms_dunlin_003",
+     "meeting_note",
+     null
+    ]
+   ]
+  }
+ ],
+ "detail_runs": [
+  {
+   "step_index": 0,
+   "run_label": "census",
+   "series_key": "census",
+   "sampling_strategy": "full_census",
+   "status": "completed"
+  },
+  {
+   "step_index": 1,
+   "run_label": "strat",
+   "series_key": "strat",
+   "sampling_strategy": "role_stratified",
+   "status": "completed"
+  }
+ ]
+}
