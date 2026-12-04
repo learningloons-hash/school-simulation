@@ -3,8 +3,8 @@
 ## Branch / PR
 
 - Branch: `m5-spend-guard`
-- PR: _(filled after push)_
-- Head SHA: _(filled after push)_
+- PR: https://github.com/learningloons-hash/school-simulation/pull/_(pending)_
+- Head SHA: `05dd627`
 
 ## Files
 
