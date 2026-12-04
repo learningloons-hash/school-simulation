@@ -1,0 +1,33 @@
+matrix_id: demo-matrix-v1
+model_profile_id: anthropic_sonnet_5_5
+tenure_draw_id: demo-draw-001
+replicate_ids: [9101, 9102, 9103, 9104, 9105, 9106]
+deny_replicate_ids_file: null
+invariants:
+  convergence_threshold: null
+  likert_self_report_enabled: true
+  importance_scoring_enabled: false
+  weighted_retrieval_enabled: false
+  reflection_enabled: false
+  turn_order_policy: hierarchical
+  visibility_policy: network_bounded
+  simulation_mode: full_round_robin
+cases:
+  case_b:
+    scenario_id: m_sampling_demo
+    horizon: 20
+    agent_limit: 19
+    network_csv_path: docs/examples/m_sampling_demo_network.csv
+cells:
+  - cell_id: rq2_random_inclusion
+    case: case_b
+    run_arm: simulation
+    sampling_strategy: random_inclusion
+    inclusion_size: 10
+    replicates: all
+  - cell_id: rq2_network_priority
+    case: case_b
+    run_arm: simulation
+    sampling_strategy: network_priority
+    inclusion_size: 10
+    replicates: [0, 1]

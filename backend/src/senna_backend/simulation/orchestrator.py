@@ -260,6 +260,7 @@ def _build_agent_instances(
     personas_for_run: list[PersonaTemplate],
     slot_overrides: list[dict[str, Any]] | None = None,
     fidelity_tiers: list[int] | None = None,
+    roster_slot_indices: list[int] | None = None,
 ) -> list[AgentInstance]:
     base_personas = scenario.personas
     if not base_personas:
@@ -273,7 +274,8 @@ def _build_agent_instances(
 
     instances: list[AgentInstance] = []
     for idx, persona in enumerate(personas_for_run):
-        agent_id = f"{persona.persona_id}_{idx:03d}"
+        slot = roster_slot_indices[idx] if roster_slot_indices is not None else idx
+        agent_id = f"{persona.persona_id}_{slot:03d}"
         if idx < len(base_personas):
             name = persona.name
         else:
@@ -282,7 +284,7 @@ def _build_agent_instances(
         dem = _merge_demographics(role_level=persona.role_level, idx=idx, overrides=ov)
         io, ao, ho = _attribute_overlays_from_slot(ov)
         ctx = build_agent_context_v1(
-            slot_index=idx,
+            slot_index=slot,
             demographics=dem,
             group_ids=persona.groups,
             identity=_merge_section_dict(persona.identity, io),
@@ -734,6 +736,8 @@ async def run_simulation_task(
     rag_max_inject_chars: int,
     personas_for_run: list[PersonaTemplate] | None = None,
     slot_overrides: list[dict[str, Any]] | None = None,
+    roster_slot_indices: list[int] | None = None,
+    system_framing_override: str | None = None,
     scenario_config: ScenarioConfig | None = None,
     simulation_mode: str = "full_round_robin",
     speakers_per_round: int = 2,
@@ -804,10 +808,16 @@ async def run_simulation_task(
         if personas_for_run is not None
         else build_personas_for_agent_limit(scenario, agent_limit, None)
     )
-    if len(personas) != agent_limit:
+    if personas_for_run is None and len(personas) != agent_limit:
         raise ValueError(f"personas_for_run length {len(personas)} != agent_limit {agent_limit}")
+    if len(personas) > agent_limit:
+        raise ValueError(f"personas_for_run length {len(personas)} exceeds agent_limit {agent_limit}")
     agents = _build_agent_instances(
-        scenario, personas, slot_overrides=slot_overrides, fidelity_tiers=fidelity_tiers
+        scenario,
+        personas,
+        slot_overrides=slot_overrides,
+        fidelity_tiers=fidelity_tiers,
+        roster_slot_indices=roster_slot_indices,
     )
     agent_states = {agent.agent_id: _initial_state_from_persona(agent.persona) for agent in agents}
     agent_ids_ordered = [a.agent_id for a in agents]
@@ -919,6 +929,7 @@ async def run_simulation_task(
             agent_active_rounds=active_roster,
         )
 
+    run_runtime_warnings: list[str] = []
     for round_number in range(1, total_rounds + 1):
         policy_event = _policy_event_for_round(scenario, round_number)
         roster_pool = agents
@@ -935,6 +946,10 @@ async def run_simulation_task(
             speakers_per_round=speakers_per_round,
             random_seed=random_seed,
         )
+        if roster_windowing and not roster_pool:
+            run_runtime_warnings.append(
+                f"round {round_number}: zero active included agents (active_count=0); continuing with no speaking turns"
+            )
 
         # Apply IAD turn order policy (hierarchical sorts by role_level)
         round_agents = apply_turn_order(round_agents, interaction_policy)
@@ -1493,6 +1508,7 @@ async def run_simulation_task(
                         attitudes=agent.context.attitudes,
                         personal_history=agent.context.personal_history,
                         organisational_context=scenario.context,
+                        system_framing_override=system_framing_override,
                     )
                 user_prompt = build_user_prompt(
                     round_number=round_number,
@@ -2107,6 +2123,13 @@ async def run_simulation_task(
                     "spoke_by_round": spoke_by_round,
                 },
             },
+        )
+
+    if run_runtime_warnings:
+        await merge_simulation_config_snapshot(
+            sqlite_path,
+            simulation_id=simulation_id,
+            updates={"run_warnings": run_runtime_warnings},
         )
 
     if round_summary_enabled:

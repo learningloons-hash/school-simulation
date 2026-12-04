@@ -10,6 +10,14 @@ from senna_backend.roster.csv_roster import ParsedRosterRow
 from senna_backend.scenarios.registry import PersonaTemplate, ScenarioConfig
 from senna_backend.simulation.remainder import is_synthetic_remainder_persona
 
+INCLUSION_SAMPLING_STRATEGIES: frozenset[str] = frozenset(
+    {
+        "role_stratified_inclusion",
+        "network_priority",
+        "random_inclusion",
+    }
+)
+
 SAMPLING_STRATEGY_VALUES: frozenset[str] = frozenset(
     {
         "full_census",
@@ -17,6 +25,7 @@ SAMPLING_STRATEGY_VALUES: frozenset[str] = frozenset(
         "hybrid_core_remainder",
         "posture_maxvar",
         "network_centrality",
+        *INCLUSION_SAMPLING_STRATEGIES,
     }
 )
 
@@ -273,6 +282,10 @@ def compute_fidelity_tiers(
             t, r = partial[i]
             tiers[i] = t
             rationales[i] = r
+    elif strat in INCLUSION_SAMPLING_STRATEGIES:
+        raise ValueError(
+            f"{sampling_strategy!r} requires inclusion subset selection via prepare_run_roster before compute_fidelity_tiers"
+        )
     else:
         raise ValueError(f"Unknown sampling_strategy {sampling_strategy!r}")
 

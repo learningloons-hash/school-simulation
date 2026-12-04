@@ -47,6 +47,8 @@ class PersonaTemplate:
     active_until_round: int | None = None
     absence_reason: str = ""
     window_basis: str = ""
+    # M-SAMPLING: fixture-tagged formal role holder for network_priority ranking (S2).
+    formal_role_holder: bool = False
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,8 @@ class ScenarioConfig:
     roster_windows: RosterWindowsConfig | None = None
     forbidden_prompt_substrings: tuple[str, ...] = ()
     rater_dialogue_allowlist: tuple[str, ...] = ()
+    # M-SAMPLING: frozen paraphrase variants (system framing text only).
+    prompt_variants: dict[str, str] = field(default_factory=dict)
 
 
 _DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -245,6 +249,7 @@ def _persona_from_mapping(p: dict[str, Any], *, index: int | None = None) -> Per
         ),
         absence_reason=str(p.get("absence_reason") or "").strip(),
         window_basis=str(p.get("window_basis") or "").strip(),
+        formal_role_holder=bool(p.get("formal_role_holder", False)),
     )
 
 
@@ -299,6 +304,10 @@ def _scenario_from_mapping(raw: dict[str, Any]) -> ScenarioConfig:
     forbidden_prompt_substrings = tuple(str(x).strip().lower() for x in forbidden_raw if str(x).strip())
     allow_raw = raw.get("rater_dialogue_allowlist") or []
     rater_dialogue_allowlist = tuple(str(x).strip().lower() for x in allow_raw if str(x).strip())
+    pv_raw = raw.get("prompt_variants") or {}
+    prompt_variants: dict[str, str] = {}
+    if isinstance(pv_raw, dict):
+        prompt_variants = {str(k): str(v) for k, v in pv_raw.items()}
     return ScenarioConfig(
         scenario_id=str(raw["scenario_id"]),
         name=str(raw["name"]),
@@ -314,6 +323,7 @@ def _scenario_from_mapping(raw: dict[str, Any]) -> ScenarioConfig:
         roster_windows=roster_windows,
         forbidden_prompt_substrings=forbidden_prompt_substrings,
         rater_dialogue_allowlist=rater_dialogue_allowlist,
+        prompt_variants=prompt_variants,
     )
 
 

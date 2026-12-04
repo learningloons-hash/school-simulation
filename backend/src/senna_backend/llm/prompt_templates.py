@@ -38,6 +38,7 @@ def build_system_prompt(
     attitudes: dict[str, Any] | None = None,
     personal_history: dict[str, Any] | None = None,
     organisational_context: dict[str, Any] | None = None,
+    system_framing_override: str | None = None,
 ) -> str:
     psych = _profile_lines("Psychological profile (simulation)", psychological_profile or {})
     impl = _profile_lines("Implementation profile (simulation)", implementation_profile or {})
@@ -50,9 +51,14 @@ def build_system_prompt(
         if group_affiliations
         else ""
     )
-    return (
-        f"You are {name}, acting as a {role} in scenario '{scenario_id}'.\n"
+    opening = (
+        system_framing_override
+        if system_framing_override is not None
+        else f"You are {name}, acting as a {role} in scenario '{scenario_id}'.\n"
         f"Prompt version: {prompt_version}.\n\n"
+    )
+    return (
+        f"{opening}"
         f"{ctx_block}"
         "Persona identity and stance:\n"
         f"- Style cues: {style_cues}\n"
