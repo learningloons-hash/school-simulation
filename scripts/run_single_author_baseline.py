@@ -12,10 +12,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend" / "src"))
 
-from senna_backend.api.simulations import SimulationRunRequest, build_preflight_response
+from senna_backend.api.simulations import (
+    SimulationRunRequest,
+    build_preflight_response,
+    queue_simulation_run,
+    resolve_run_llm_provider,
+    wait_for_simulation_terminal,
+)
 from senna_backend.config import Settings, get_settings
 from senna_backend.db import schema as schema_mod
 from senna_backend.db.repo import create_simulation_run
+from senna_backend.llm.model_profiles import resolve_run_profiles
 from senna_backend.llm.single_author_prompt import (
     SingleAuthorSlot,
     build_single_author_system_prompt,
@@ -38,6 +45,7 @@ from senna_backend.simulation.orchestrator import (
     _policy_event_for_round,
 )
 from senna_backend.simulation.roster_windows import resolve_activity_windows, windowing_active
+from senna_backend.simulation.preflight import estimate_run_preflight
 
 
 def _resolve_baseline_scenario(scenario_id: str, *, cli_dry_run: bool) -> ScenarioConfig:
@@ -72,10 +80,21 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--rounds", type=int, default=4)
     p.add_argument("--agents", type=int, default=3)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument(
+        "--seeds",
+        default="",
+        help="Comma-separated random seeds (one completed run per seed, sequential)",
+    )
     p.add_argument("--model-profile-id", default="local_lmstudio_default")
     p.add_argument("--dry-run", action="store_true", help="Print preflight and sample prompt; no network")
     p.add_argument("--yes-spend", action="store_true", help="Required for non-local paid providers")
     return p.parse_args()
+
+
+def _seed_list(args: argparse.Namespace) -> list[int]:
+    if args.seeds and args.seeds.strip():
+        return [int(x.strip()) for x in args.seeds.split(",") if x.strip()]
+    return [int(args.seed)]
 
 
 async def _build_round_one_prompt(
@@ -226,56 +245,119 @@ async def _build_round_one_prompt(
         return sys_prompt, user_prompt
 
 
-def _simulation_run_request(args: argparse.Namespace) -> SimulationRunRequest:
+def _simulation_run_request(args: argparse.Namespace, *, seed: int) -> SimulationRunRequest:
+    settings = get_settings()
+    llm_provider = resolve_run_llm_provider(
+        request_llm_provider=None,
+        model_profile_id=args.model_profile_id,
+        settings=settings,
+    )
     return SimulationRunRequest(
         scenario_id=args.scenario,
         total_rounds=args.rounds,
         agent_limit=args.agents,
-        random_seed=args.seed,
+        random_seed=seed,
         model_profile_id=args.model_profile_id,
         run_arm="single_author_baseline",
-        llm_provider="lmstudio",
+        llm_provider=llm_provider,
     )
+
+
+async def _preflight_for_cli(settings: Settings, req: SimulationRunRequest, args: argparse.Namespace):
+    if req.scenario_id == SYNTHETIC_BASELINE_DRY_RUN_ID:
+        scenario = synthetic_baseline_dry_run_scenario()
+        personas = list(scenario.personas[: max(1, args.agents)])
+        while len(personas) < args.agents:
+            personas.append(scenario.personas[len(personas) % len(scenario.personas)])
+        profile_resolution = resolve_run_profiles(
+            model_profile_id=req.model_profile_id,
+            llm_provider=req.llm_provider,
+            settings=settings,
+        )
+        from senna_backend.llm.anthropic_request import SONNET_55_MAX_TOKENS_SINGLE_AUTHOR_ROUND
+
+        est = estimate_run_preflight(
+            total_rounds=req.total_rounds,
+            agent_count=len(personas),
+            simulation_mode=req.simulation_mode,
+            speakers_per_round=req.speakers_per_round,
+            fidelity_tiers=[1] * len(personas),
+            llm_provider=req.llm_provider,
+            profile_resolution=profile_resolution,
+            llm_max_tokens=settings.llm_max_tokens,
+            round_summary_enabled=settings.round_summary_enabled,
+            peer_context_max_chars=settings.peer_context_max_chars,
+            working_memory_last_k=settings.working_memory_last_k,
+            run_arm="single_author_baseline",
+            single_author_max_tokens=SONNET_55_MAX_TOKENS_SINGLE_AUTHOR_ROUND,
+        )
+        return est.to_snapshot()
+    preflight = await build_preflight_response(settings, req)
+    return preflight.preflight
 
 
 async def _main_async(args: argparse.Namespace) -> int:
     _resolve_baseline_scenario(args.scenario, cli_dry_run=args.dry_run)
-    req = _simulation_run_request(args)
+    settings = get_settings()
+    if args.dry_run and args.scenario != SYNTHETIC_BASELINE_DRY_RUN_ID:
+        await schema_mod.init_db(settings.sqlite_path)
+
     if args.dry_run:
-        settings = get_settings()
-        with tempfile.TemporaryDirectory(prefix="senna-preflight-") as tmp:
-            sqlite_path = str(Path(tmp) / "preflight.db")
-            await schema_mod.init_db(sqlite_path)
-            settings = Settings(**{**settings.model_dump(), "sqlite_path": sqlite_path})
-            preflight = await build_preflight_response(settings, req)
+        req = _simulation_run_request(args, seed=_seed_list(args)[0])
+        pf = await _preflight_for_cli(settings, req, args)
         print("=== preflight ===", flush=True)
-        print(preflight.model_dump_json(indent=2), flush=True)
+        import json
+
+        print(json.dumps({"warnings": [], "preflight": pf}, indent=2), flush=True)
         sys_prompt, user_prompt = await _build_round_one_prompt(
             settings,
             scenario_id=args.scenario,
             agents=args.agents,
             rounds=args.rounds,
-            seed=args.seed,
+            seed=_seed_list(args)[0],
         )
         print("\n=== round 1 prompt (head) ===", flush=True)
         print(f"[SYSTEM]\n{sys_prompt[:400]}...\n", flush=True)
         print(f"[USER]\n{user_prompt[:1200]}...\n", flush=True)
         return 0
 
-    settings = get_settings()
     await schema_mod.init_db(settings.sqlite_path)
-    preflight = await build_preflight_response(settings, req)
-    print("=== preflight ===", flush=True)
-    print(preflight.model_dump_json(indent=2), flush=True)
-    profile = (req.model_profile_id or "").lower()
-    if not args.yes_spend and "local" not in profile and "lmstudio" not in profile:
-        print("Refusing paid provider run without --yes-spend", file=sys.stderr)
+    resolved_provider = resolve_run_llm_provider(
+        request_llm_provider=None,
+        model_profile_id=args.model_profile_id,
+        settings=settings,
+    )
+    profile_resolution = resolve_run_profiles(
+        model_profile_id=args.model_profile_id,
+        llm_provider=resolved_provider,
+        settings=settings,
+    )
+    primary = profile_resolution.primary_profile
+    is_free_local = primary.api_key_env is None and (primary.pricing_key or "") == "lmstudio"
+    if not args.yes_spend and not is_free_local:
+        paid_label = primary.pricing_key or primary.provider_type
+        print(
+            f"Refusing paid provider run ({paid_label}) without --yes-spend",
+            file=sys.stderr,
+        )
         return 2
-    from senna_backend.api.simulations import queue_simulation_run
 
-    resp = await queue_simulation_run(settings, req)
-    print(f"queued simulation_id={resp.id}", flush=True)
-    return 0
+    exit_code = 0
+    for seed in _seed_list(args):
+        req = _simulation_run_request(args, seed=seed)
+        pf = await _preflight_for_cli(settings, req, args)
+        print("=== preflight ===", flush=True)
+        import json
+
+        print(json.dumps({"warnings": [], "preflight": pf}, indent=2), flush=True)
+        resp = await queue_simulation_run(settings, req)
+        print(f"queued simulation_id={resp.id}", flush=True)
+        await wait_for_simulation_terminal(
+            sqlite_path=settings.sqlite_path,
+            simulation_id=resp.id,
+            timeout_seconds=3600,
+        )
+    return exit_code
 
 
 def main() -> None:

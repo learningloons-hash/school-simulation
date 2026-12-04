@@ -1081,7 +1081,7 @@ async def queue_simulation_run(
             slot_overrides = list(slot_overrides) + [{}] * remainder_count
 
     try:
-        _, window_warnings_q = _activity_counts_for_personas(personas_final, _req.total_rounds)
+        active_counts_q, window_warnings_q = _activity_counts_for_personas(personas_final, _req.total_rounds)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     run_warnings.extend(window_warnings_q)
@@ -1228,6 +1228,7 @@ async def queue_simulation_run(
         weighted_retrieval_enabled=weighted_effective,
         memory_embedding_model=memory_embedding_model,
         reflection_enabled=reflection_effective,
+        active_counts_per_round=active_counts_q,
     )
     run_warnings.extend(preflight_est.warnings)
 
@@ -1399,6 +1400,8 @@ async def queue_simulation_run(
                 "context_union_rule": "collective_v1",
                 "scope_tags": True,
                 "same_round_instruction": True,
+                "forbidden_prompt_substrings": list(scenario_cfg.forbidden_prompt_substrings),
+                "rater_dialogue_allowlist": list(scenario_cfg.rater_dialogue_allowlist),
             }
         )
 
@@ -1466,6 +1469,7 @@ async def queue_simulation_run(
                 anthropic_effort=anthropic_req_cfg.effort,
                 llm_request_log_path=llm_log_path,
                 single_author_max_tokens=single_author_max_tokens_run,
+                fidelity_tiers=tier_list,
             )
         )
     else:

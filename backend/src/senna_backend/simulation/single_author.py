@@ -12,6 +12,7 @@ from typing import Any
 
 from senna_backend.config import get_settings
 from senna_backend.db.repo import (
+    delete_agent_context_inclusion_for_round,
     delete_agent_turns_for_round,
     insert_agent_context_inclusion_batch,
     insert_agent_state_snapshot,
@@ -25,10 +26,14 @@ from senna_backend.db.repo import (
     upsert_round_summary,
     get_turns_for_round,
 )
-from senna_backend.llm.anthropic_request import RunLLMExtras, resolve_anthropic_request_config
+from senna_backend.llm.anthropic_request import (
+    RunLLMExtras,
+    resolve_anthropic_request_config,
+    sonnet_55_effective_max_tokens,
+)
 from senna_backend.llm.llm_request_log import LLMRequestLogger
 from senna_backend.llm.model_profiles import ANTHROPIC_DEFAULT_ID, LOCAL_LMSTUDIO_DEFAULT_ID
-from senna_backend.llm.prompt_templates import build_system_prompt
+from senna_backend.llm.prompt_templates import build_system_prompt, simplified_persona_prompt
 from senna_backend.llm.round_summary import build_round_summary
 from senna_backend.llm.router import LLMCompletion, effective_model_id, llm_complete
 from senna_backend.llm.routing_policies import (
@@ -36,10 +41,12 @@ from senna_backend.llm.routing_policies import (
     resolve_effective_profile_id,
 )
 from senna_backend.llm.single_author_prompt import (
+    DEFAULT_FORBIDDEN_PROMPT_SUBSTRINGS,
     SingleAuthorSlot,
     build_single_author_system_prompt,
     build_single_author_user_prompt,
     parse_single_author_round,
+    validate_frozen_single_author_material,
 )
 from senna_backend.roster.csv_roster import personas_for_run as build_personas_for_agent_limit
 from senna_backend.scenarios.registry import PersonaTemplate, ScenarioConfig, get_scenario
@@ -179,6 +186,7 @@ async def run_single_author_task(
     anthropic_effort: str | None = None,
     llm_request_log_path: str | None = None,
     single_author_max_tokens: int,
+    fidelity_tiers: list[int] | None = None,
 ) -> None:
     mode = (llm_provider or "lmstudio").strip().lower()
     if mode == "hybrid":
@@ -220,8 +228,9 @@ async def run_single_author_task(
     if len(personas) != agent_limit:
         raise ValueError(f"personas_for_run length {len(personas)} != agent_limit {agent_limit}")
 
-    # Tier 3 not expected; baseline forces fidelity tier 1 on every persisted turn.
-    agents = _build_agent_instances(scenario, personas, slot_overrides=slot_overrides, fidelity_tiers=None)
+    agents = _build_agent_instances(
+        scenario, personas, slot_overrides=slot_overrides, fidelity_tiers=fidelity_tiers
+    )
     agent_states = {agent.agent_id: _initial_state_from_persona(agent.persona) for agent in agents}
     agent_ids_ordered = [a.agent_id for a in agents]
     activity_windows, _window_resolve_warnings = resolve_activity_windows(
@@ -236,21 +245,6 @@ async def run_single_author_task(
         roster_windows_cfg.absence_notice_scope if roster_windows_cfg is not None else "all_inactive"
     )
     agents_by_id = {a.agent_id: (a.name, a.role) for a in agents}
-    if roster_windowing:
-        await merge_simulation_config_snapshot(
-            sqlite_path,
-            simulation_id=simulation_id,
-            updates={
-                "roster_windows": roster_windows_config_snapshot(
-                    agents=agents,
-                    windows=activity_windows,
-                    roster_cfg=roster_windows_cfg,
-                    handover_notes=handover_notes_by_agent,
-                    total_rounds=total_rounds,
-                ),
-            },
-        )
-
     previous_readiness = 0.0
     sim_mode = (simulation_mode or "full_round_robin").strip().lower()
     effective_overlay = interaction_overlay or getattr(scenario, "interaction_overlay", "none") or "none"
@@ -276,6 +270,14 @@ async def run_single_author_task(
     run_out_acc = 0
     rounds_retried = 0
     truncated_attempts = 0
+    discarded_outside_text_chars = 0
+    forbidden_dialogue_hits = 0
+    state_update_source_counts: dict[str, int] = {
+        "model_parsed": 0,
+        "repaired": 0,
+        "keyword_fallback": 0,
+    }
+    extra_forbidden = tuple(scenario.forbidden_prompt_substrings or ())
 
     policy_schedule_text = _format_policy_schedule_text(scenario, total_rounds)
     activity_windows_text = _format_activity_windows_text(
@@ -312,7 +314,21 @@ async def run_single_author_task(
             run_arm="single_author_baseline",
         )
 
+    def _audit_payload() -> dict[str, Any]:
+        return {
+            "rounds_retried": rounds_retried,
+            "truncated_attempts": truncated_attempts,
+            "discarded_outside_text_chars": discarded_outside_text_chars,
+            "forbidden_dialogue_hits": forbidden_dialogue_hits,
+            "state_update_source": dict(state_update_source_counts),
+        }
+
     async def _fail_run(*, round_number: int, reason: str) -> None:
+        await delete_agent_context_inclusion_for_round(
+            sqlite_path,
+            simulation_id=simulation_id,
+            round_number=round_number,
+        )
         await delete_agent_turns_for_round(
             sqlite_path,
             simulation_id=simulation_id,
@@ -372,27 +388,14 @@ async def run_single_author_task(
                 tid = str(row.get("id") or "")
                 if tid:
                     candidate_rows[tid] = dict(row)
-        inclusion_records = build_single_author_union_inclusion_records(
-            round_number=round_number,
-            union_turn_rows=ctx_union.union_turn_rows,
-            candidate_turn_rows=list(candidate_rows.values()),
-            turn_scope_by_id=ctx_union.turn_scope_by_id,
-        )
-        if inclusion_records:
-            from dataclasses import asdict
-
-            try:
-                await insert_agent_context_inclusion_batch(
-                    sqlite_path,
-                    simulation_id=simulation_id,
-                    records=[asdict(r) for r in inclusion_records],
-                )
-            except Exception:
-                logger.exception(
-                    "single_author memory context logging failed sim=%s round=%s",
-                    simulation_id[:12],
-                    round_number,
-                )
+        for line in list(ctx_union.union_turn_lines) + list(ctx_union.summary_lines):
+            lowered = line.lower()
+            for token in DEFAULT_FORBIDDEN_PROMPT_SUBSTRINGS:
+                if token in lowered:
+                    forbidden_dialogue_hits += 1
+            for token in extra_forbidden:
+                if token in lowered:
+                    forbidden_dialogue_hits += 1
 
         slots: list[SingleAuthorSlot] = []
         expected_slots: list[tuple[int, str]] = []
@@ -430,23 +433,36 @@ async def run_single_author_task(
                 "workload_stress": state.workload_stress,
                 "belief_posture": state.belief_posture,
             }
-            slot_system = build_system_prompt(
-                scenario_id=scenario_id,
-                role=agent.role,
-                name=agent.name,
-                style_cues=agent.persona.style_cues,
-                beliefs=agent.persona.beliefs,
-                demographics=agent.context.to_prompt_demographics(),
-                state=state_dict,
-                prompt_version=prompt_version,
-                psychological_profile=agent.persona.psychological_profile,
-                implementation_profile=agent.persona.implementation_profile,
-                group_affiliations=_group_labels_for_persona(scenario, agent.persona),
-                identity=agent.context.identity,
-                attitudes=agent.context.attitudes,
-                personal_history=agent.context.personal_history,
-                organisational_context=scenario.context,
-            )
+            tier = int(agent.fidelity_tier or 1)
+            if tier == 2:
+                slot_system = simplified_persona_prompt(
+                    scenario_id=scenario_id,
+                    role=agent.role,
+                    name=agent.name,
+                    style_cues=agent.persona.style_cues,
+                    beliefs=agent.persona.beliefs,
+                    state=state_dict,
+                    prompt_version=prompt_version,
+                    organisational_context=scenario.context,
+                )
+            else:
+                slot_system = build_system_prompt(
+                    scenario_id=scenario_id,
+                    role=agent.role,
+                    name=agent.name,
+                    style_cues=agent.persona.style_cues,
+                    beliefs=agent.persona.beliefs,
+                    demographics=agent.context.to_prompt_demographics(),
+                    state=state_dict,
+                    prompt_version=prompt_version,
+                    psychological_profile=agent.persona.psychological_profile,
+                    implementation_profile=agent.persona.implementation_profile,
+                    group_affiliations=_group_labels_for_persona(scenario, agent.persona),
+                    identity=agent.context.identity,
+                    attitudes=agent.context.attitudes,
+                    personal_history=agent.context.personal_history,
+                    organisational_context=scenario.context,
+                )
             slots.append(
                 SingleAuthorSlot(
                     turn_index=turn_index,
@@ -474,6 +490,31 @@ async def run_single_author_task(
                 absence_scope,
             )
 
+        try:
+            validate_frozen_single_author_material(
+                scenario_title=scenario.name,
+                programme_type=programme_type,
+                policy_schedule_text=policy_schedule_text,
+                activity_windows_text=activity_windows_text,
+                slot_persona_blocks=[s.system_prompt for s in slots],
+                handover_notes=[s.handover_note or "" for s in slots],
+                extra_forbidden=extra_forbidden,
+            )
+        except ValueError as forbidden_err:
+            await set_simulation_status(
+                sqlite_path,
+                simulation_id=simulation_id,
+                status="failed",
+                current_round=0,
+                failure_reason=str(forbidden_err)[:2000],
+            )
+            await merge_simulation_config_snapshot(
+                sqlite_path,
+                simulation_id=simulation_id,
+                updates={"single_author_audit": _audit_payload()},
+            )
+            return
+
         user_prompt = build_single_author_user_prompt(
             round_number=round_number,
             policy_event=policy_event,
@@ -485,6 +526,11 @@ async def run_single_author_task(
             slots=slots,
         )
         raw_prompt = f"[SYSTEM]\n{system_prompt_round}\n\n[USER]\n{user_prompt}"
+        wire_max_tokens = single_author_max_tokens
+        if effective_provider == "anthropic":
+            wire_max_tokens = sonnet_55_effective_max_tokens(
+                anthropic_model, single_author_max_tokens, "single_author_round"
+            )
         prompt_sha = _prompt_sha256(system_prompt_round, user_prompt)
         effective_profile_id = resolve_effective_profile_id(
             routing_policy=policy,
@@ -565,6 +611,8 @@ async def run_single_author_task(
                 parsed = parse_single_author_round(response_text, expected_slots)
                 parse_ok = parsed.complete
                 outside_chars = parsed.outside_text_chars
+                if outside_chars:
+                    discarded_outside_text_chars += int(outside_chars)
                 if parsed.missing_slots:
                     missing_json = json.dumps(list(parsed.missing_slots))
 
@@ -586,7 +634,7 @@ async def run_single_author_task(
                 effective_model=eff_model,
                 thinking=thinking_json,
                 effort=effort_str,
-                max_tokens=single_author_max_tokens,
+                max_tokens=wire_max_tokens,
                 parse_ok=parse_ok,
                 missing_slots_json=missing_json,
                 outside_text_chars=outside_chars,
@@ -624,14 +672,31 @@ async def run_single_author_task(
             await merge_simulation_config_snapshot(
                 sqlite_path,
                 simulation_id=simulation_id,
-                updates={
-                    "single_author_audit": {
-                        "rounds_retried": rounds_retried,
-                        "truncated_attempts": truncated_attempts,
-                    },
-                },
+                updates={"single_author_audit": _audit_payload()},
             )
             return
+
+        inclusion_records = build_single_author_union_inclusion_records(
+            round_number=round_number,
+            union_turn_rows=ctx_union.union_turn_rows,
+            candidate_turn_rows=list(candidate_rows.values()),
+            turn_scope_by_id=ctx_union.turn_scope_by_id,
+        )
+        if inclusion_records:
+            from dataclasses import asdict
+
+            try:
+                await insert_agent_context_inclusion_batch(
+                    sqlite_path,
+                    simulation_id=simulation_id,
+                    records=[asdict(r) for r in inclusion_records],
+                )
+            except Exception:
+                logger.exception(
+                    "single_author memory context logging failed sim=%s round=%s",
+                    simulation_id[:12],
+                    round_number,
+                )
 
         round_wall_ms = int((time.perf_counter() - round_start) * 1000)
         round_conflict_events = 0
@@ -660,9 +725,10 @@ async def run_single_author_task(
             )
             agent_states[agent.agent_id] = updated_state
             round_conflict_events += int(conflict_flag)
+            src_key = str(state_update_source or "model_parsed")
+            if src_key in state_update_source_counts:
+                state_update_source_counts[src_key] += 1
 
-            per_turn_in = round_in_tok if turn_index == 1 else None
-            per_turn_out = round_out_tok if turn_index == 1 else None
             await insert_agent_turn(
                 sqlite_path,
                 simulation_id=simulation_id,
@@ -683,9 +749,9 @@ async def run_single_author_task(
                 effective_provider=effective_provider,
                 effective_model=eff_model,
                 effective_profile_id=effective_profile_id,
-                fidelity_tier=1,
-                input_tokens=per_turn_in,
-                output_tokens=per_turn_out,
+                fidelity_tier=int(agent.fidelity_tier or 1),
+                input_tokens=None,
+                output_tokens=None,
                 state_update_source=state_update_source,
             )
 
@@ -847,10 +913,7 @@ async def run_single_author_task(
                     simulation_id=simulation_id,
                     updates={
                         "converged_at_round": round_number,
-                        "single_author_audit": {
-                            "rounds_retried": rounds_retried,
-                            "truncated_attempts": truncated_attempts,
-                        },
+                        "single_author_audit": _audit_payload(),
                     },
                 )
                 await set_simulation_status(
@@ -891,15 +954,61 @@ async def run_single_author_task(
             status="completed",
         )
 
+    if roster_windowing:
+        import aiosqlite
+
+        turns_outside = 0
+        likert_outside = 0
+        spoke_by_round: dict[str, list[str]] = {}
+        for rn in range(1, total_rounds + 1):
+            active_set = set(
+                active_agent_ids_for_round(activity_windows, agent_ids_ordered, rn)
+            )
+            round_turns_audit = await get_turns_for_round(
+                sqlite_path, simulation_id=simulation_id, round_number=rn
+            )
+            spoke_by_round[str(rn)] = sorted(
+                {str(t.get("agent_id")) for t in round_turns_audit if t.get("agent_id")}
+            )
+            for t in round_turns_audit:
+                aid = str(t.get("agent_id") or "")
+                if aid and aid not in active_set:
+                    turns_outside += 1
+        async with aiosqlite.connect(sqlite_path) as db:
+            cur = await db.execute(
+                "SELECT round_number, agent_id FROM agent_round_likert WHERE simulation_id = ?",
+                (simulation_id,),
+            )
+            async for lr in cur:
+                rn = int(lr[0])
+                aid = str(lr[1])
+                if aid not in set(
+                    active_agent_ids_for_round(activity_windows, agent_ids_ordered, rn)
+                ):
+                    likert_outside += 1
+        await merge_simulation_config_snapshot(
+            sqlite_path,
+            simulation_id=simulation_id,
+            updates={
+                "roster_windows": roster_windows_config_snapshot(
+                    agents=agents,
+                    windows=activity_windows,
+                    roster_cfg=roster_windows_cfg,
+                    handover_notes=handover_notes_by_agent,
+                    total_rounds=total_rounds,
+                ),
+                "roster_window_audit": {
+                    "turns_outside_window": turns_outside,
+                    "likert_rows_outside_window": likert_outside,
+                    "spoke_by_round": spoke_by_round,
+                },
+            },
+        )
+
     await merge_simulation_config_snapshot(
         sqlite_path,
         simulation_id=simulation_id,
-        updates={
-            "single_author_audit": {
-                "rounds_retried": rounds_retried,
-                "truncated_attempts": truncated_attempts,
-            },
-        },
+        updates={"single_author_audit": _audit_payload()},
     )
     await update_simulation_token_totals(
         sqlite_path,

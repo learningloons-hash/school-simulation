@@ -169,9 +169,31 @@ def build_single_author_user_prompt(
             "=== END TURN <turn_index> ===",
         ]
     )
-    text = "\n".join(parts)
-    assert_prompt_forbidden_substrings(text)
-    return text
+    return "\n".join(parts)
+
+
+def validate_frozen_single_author_material(
+    *,
+    scenario_title: str,
+    programme_type: str,
+    policy_schedule_text: str,
+    activity_windows_text: str,
+    slot_persona_blocks: list[str],
+    handover_notes: list[str],
+    extra_forbidden: Iterable[str] | None = None,
+) -> None:
+    """C6: check static prompt material once (no echoed dialogue / union lines)."""
+    blob = "\n".join(
+        [
+            scenario_title,
+            programme_type,
+            policy_schedule_text,
+            activity_windows_text,
+            *slot_persona_blocks,
+            *[n for n in handover_notes if n],
+        ]
+    )
+    assert_prompt_forbidden_substrings(blob, extra=extra_forbidden)
 
 
 def format_union_turn_line(*, turn: dict[str, Any], clipped_text: str, seen_by: Iterable[str]) -> str:

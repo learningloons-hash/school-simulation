@@ -172,22 +172,27 @@ def _merge_union_turns(
     turn_scope: dict[str, frozenset[str]] = {}
     turn_meta: dict[str, dict[str, Any]] = {}
 
+    def _maybe_set(tid: str, agent_id: str, row: dict[str, Any]) -> None:
+        turn_scope[tid] = turn_scope.get(tid, frozenset()) | {agent_id}
+        new_body = str(row.get("raw_response") or "")
+        if tid not in turn_meta:
+            turn_meta[tid] = dict(row)
+            return
+        old_body = str(turn_meta[tid].get("raw_response") or "")
+        if len(new_body) > len(old_body):
+            turn_meta[tid] = dict(row)
+
     for agent_id, slice_ in per_agent.items():
         for row in slice_.peer_rows:
             tid = str(row.get("id") or "")
-            if not tid:
-                continue
-            turn_scope[tid] = turn_scope.get(tid, frozenset()) | {agent_id}
-            turn_meta[tid] = dict(row)
+            if tid:
+                _maybe_set(tid, agent_id, row)
 
     for agent_id, slice_ in per_agent.items():
         for row in slice_.own_clipped_rows:
             tid = str(row.get("id") or "")
-            if not tid:
-                continue
-            turn_scope[tid] = turn_scope.get(tid, frozenset()) | {agent_id}
-            if tid not in turn_meta:
-                turn_meta[tid] = dict(row)
+            if tid:
+                _maybe_set(tid, agent_id, row)
 
     return turn_scope, turn_meta
 

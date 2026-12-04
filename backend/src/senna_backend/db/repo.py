@@ -460,6 +460,23 @@ async def insert_agent_round_likert(
     return row_id
 
 
+async def delete_agent_context_inclusion_for_round(
+    sqlite_path: str,
+    *,
+    simulation_id: str,
+    round_number: int,
+) -> None:
+    async with aiosqlite.connect(sqlite_path) as db:
+        await db.execute(
+            """
+            DELETE FROM agent_context_inclusion
+            WHERE simulation_id = ? AND round_number = ?;
+            """,
+            (simulation_id, round_number),
+        )
+        await db.commit()
+
+
 async def insert_agent_context_inclusion_batch(
     sqlite_path: str,
     *,
@@ -938,12 +955,14 @@ async def get_simulation_status_with_transcript(
         tin = int(total_input_tokens_raw) if total_input_tokens_raw is not None else None
         tout = int(total_output_tokens_raw) if total_output_tokens_raw is not None else None
         likert_responses = await _load_likert_responses(db, simulation_id=simulation_id)
+        sa_calls = await list_single_author_round_calls(sqlite_path, simulation_id=simulation_id)
         economics = build_run_economics_payload(
             turns,
             total_input_tokens=tin,
             total_output_tokens=tout,
             llm_provider=llm_pv,
             likert_responses=likert_responses,
+            single_author_round_calls=sa_calls if sa_calls else None,
         )
 
         return {
@@ -2079,6 +2098,7 @@ async def get_simulation_economics_summary(
         )
         rows = await tcur.fetchall()
         likert_responses = await _load_likert_responses(db, simulation_id=simulation_id)
+        sa_calls = await list_single_author_round_calls(sqlite_path, simulation_id=simulation_id)
     transcript_minimal: list[dict[str, Any]] = []
     for r in rows:
         fid = r[0]
@@ -2102,6 +2122,7 @@ async def get_simulation_economics_summary(
         total_output_tokens=tout_i,
         llm_provider=llm_pv,
         likert_responses=likert_responses,
+        single_author_round_calls=sa_calls if sa_calls else None,
     )
 
 

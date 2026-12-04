@@ -10,6 +10,19 @@ from senna_backend.db.repo import get_agent_turns_for_rater, get_round_summaries
 from senna_backend.simulation.roster_windows import ActivityWindow, active_agent_ids_for_round
 
 _STATE_WRAPPER = re.compile(r"<state>\s*[\s\S]*?\s*</state>", re.IGNORECASE)
+_STATE_FIELD_NAMES = (
+    "support_level",
+    "resistance_level",
+    "workload_stress",
+    "belief_posture",
+    "perceived_conflict",
+)
+_UNTAGGED_STATE_JSON = re.compile(
+    r"\{[^{}]*?(?:"
+    + "|".join(re.escape(f'"{k}"') for k in _STATE_FIELD_NAMES)
+    + r")[^{}]*\}",
+    re.DOTALL | re.IGNORECASE,
+)
 
 FORBIDDEN_RATER_KEYS = frozenset(
     {
@@ -30,25 +43,36 @@ FORBIDDEN_RATER_KEYS = frozenset(
     }
 )
 
-FORBIDDEN_RATER_SUBSTRINGS = (
-    "config_snapshot",
-    "economics",
-    "random_seed",
-    "simulation_id",
-    "condition_label",
-    "phase_v_seed",
-    "run arm",
-    "single_author",
-    "baseline",
-    "model:",
-    "claude",
-    "gpt",
-    "sonnet",
-    "seed",
-    "support=",
-    "resistance=",
-    "<state>",
-    "likert",
+# D7 hard-forbidden in rendered text (never allowlisted).
+HARD_FORBIDDEN_RATER_SUBSTRINGS = frozenset(
+    {
+        "config_snapshot",
+        "economics",
+        "random_seed",
+        "simulation_id",
+        "condition_label",
+        "phase_v_seed",
+        "run arm",
+        "run_arm",
+        "model_id",
+        "single_author",
+        "model:",
+        "claude",
+        "gpt",
+        "sonnet",
+        "support=",
+        "resistance=",
+        "<state>",
+    }
+)
+
+# May appear in dialogue when allowlisted at fixture time.
+ALLOWLISTABLE_RATER_SUBSTRINGS = frozenset(
+    {
+        "baseline",
+        "seed",
+        "likert",
+    }
 )
 
 
@@ -74,15 +98,25 @@ def assert_rater_payload_clean(
             assert_rater_payload_clean(item, label=label, substring_allowlist=substring_allowlist)
     elif isinstance(payload, str):
         lowered = payload.lower()
-        for token in FORBIDDEN_RATER_SUBSTRINGS:
+        for token in HARD_FORBIDDEN_RATER_SUBSTRINGS:
+            if token in lowered:
+                raise ValueError(f"{label} contains forbidden substring {token!r}")
+        for token in ALLOWLISTABLE_RATER_SUBSTRINGS:
             if token in allow:
                 continue
             if token in lowered:
                 raise ValueError(f"{label} contains forbidden substring {token!r}")
 
 
-def _strip_state(text: str) -> str:
-    return _STATE_WRAPPER.sub("", text or "").strip()
+def _strip_state_exhibits(text: str) -> str:
+    raw = text or ""
+    t = _STATE_WRAPPER.sub("", raw)
+    lower = t.lower()
+    if "<state>" in lower:
+        idx = lower.find("<state>")
+        t = t[:idx].rstrip()
+    t = _UNTAGGED_STATE_JSON.sub("", t)
+    return t.strip()
 
 
 _POLICY_HEAD = re.compile(r"^\[Round\s+\d+\s+—\s+(.+?)\]\s*$", re.MULTILINE)
@@ -164,7 +198,19 @@ def _membership_line(
     return f"*Active: {', '.join(spoke)}.*"
 
 
-async def render_rater_transcript(sqlite_path: str, *, simulation_id: str) -> str:
+def _rater_substring_allowlist(config: dict[str, Any]) -> frozenset[str]:
+    raw = config.get("rater_dialogue_allowlist")
+    if isinstance(raw, list):
+        return frozenset(str(x).strip().lower() for x in raw if str(x).strip())
+    return frozenset()
+
+
+async def render_rater_transcript(
+    sqlite_path: str,
+    *,
+    simulation_id: str,
+    substring_allowlist: frozenset[str] | None = None,
+) -> str:
     turns = await get_agent_turns_for_rater(sqlite_path, simulation_id=simulation_id)
     summaries = await get_round_summaries(sqlite_path, simulation_id=simulation_id)
     summary_by_round = {
@@ -178,6 +224,7 @@ async def render_rater_transcript(sqlite_path: str, *, simulation_id: str) -> st
             config = json.loads(str(row["config_snapshot"]))
         except json.JSONDecodeError:
             config = {}
+    allow = substring_allowlist if substring_allowlist is not None else _rater_substring_allowlist(config)
     ordered_ids, agents_by_id = _roster_from_config(config, turns)
     activity_windows = _activity_windows_from_config(config)
 
@@ -190,22 +237,24 @@ async def render_rater_transcript(sqlite_path: str, *, simulation_id: str) -> st
     for rnd in sorted(by_round.keys()):
         policy = summary_by_round.get(rnd) or f"Round {rnd}"
         lines.append(f"## Round {rnd} — {policy}")
-        lines.append(_membership_line(
-            round_number=rnd,
-            ordered_ids=ordered_ids,
-            agents_by_id=agents_by_id,
-            activity_windows=activity_windows,
-            round_turns=by_round[rnd],
-        ))
+        lines.append(
+            _membership_line(
+                round_number=rnd,
+                ordered_ids=ordered_ids,
+                agents_by_id=agents_by_id,
+                activity_windows=activity_windows,
+                round_turns=by_round[rnd],
+            )
+        )
         lines.append("")
         for turn in sorted(by_round[rnd], key=lambda t: int(t["turn_index"])):
             name = str(turn.get("agent_name") or "?")
             role = str(turn.get("agent_role") or "?")
-            body = _strip_state(str(turn.get("raw_response") or ""))
+            body = _strip_state_exhibits(str(turn.get("raw_response") or ""))
             lines.append(f"**{name}** *({role})*")
             lines.append("")
             lines.append(f"> {body}")
             lines.append("")
     out = "\n".join(lines).rstrip() + "\n"
-    assert_rater_payload_clean(out, label="rater_transcript")
+    assert_rater_payload_clean(out, label="rater_transcript", substring_allowlist=allow)
     return out

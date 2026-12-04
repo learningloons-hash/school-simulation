@@ -1250,7 +1250,9 @@ async def run_simulation_task(
                         before_round=round_number,
                         exclude_agent_id=agent.agent_id,
                     )
-                    extended_raw = _union_turn_rows_by_id(extended_unfiltered, recent_raw)
+                    extended_raw = _union_turn_rows_by_id(
+                        extended_unfiltered, recent_raw, peer_candidate_filtered
+                    )
                     visible_for_log, _ = partition_turns_by_visibility(
                         extended_raw,
                         agent,

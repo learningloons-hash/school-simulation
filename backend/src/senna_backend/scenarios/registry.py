@@ -75,6 +75,8 @@ class ScenarioConfig:
     # scenario-context-field: optional organisational/ecological background (YAML `context:`).
     context: dict[str, Any] = field(default_factory=dict)
     roster_windows: RosterWindowsConfig | None = None
+    forbidden_prompt_substrings: tuple[str, ...] = ()
+    rater_dialogue_allowlist: tuple[str, ...] = ()
 
 
 _DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -293,6 +295,10 @@ def _scenario_from_mapping(raw: dict[str, Any]) -> ScenarioConfig:
     from senna_backend.simulation.roster_windows import parse_roster_windows_mapping
 
     roster_windows = parse_roster_windows_mapping(raw.get("roster_windows"))
+    forbidden_raw = raw.get("forbidden_prompt_substrings") or []
+    forbidden_prompt_substrings = tuple(str(x).strip().lower() for x in forbidden_raw if str(x).strip())
+    allow_raw = raw.get("rater_dialogue_allowlist") or []
+    rater_dialogue_allowlist = tuple(str(x).strip().lower() for x in allow_raw if str(x).strip())
     return ScenarioConfig(
         scenario_id=str(raw["scenario_id"]),
         name=str(raw["name"]),
@@ -306,6 +312,8 @@ def _scenario_from_mapping(raw: dict[str, Any]) -> ScenarioConfig:
         likert_anchor_labels=likert_anchors,
         context=context,
         roster_windows=roster_windows,
+        forbidden_prompt_substrings=forbidden_prompt_substrings,
+        rater_dialogue_allowlist=rater_dialogue_allowlist,
     )
 
 
