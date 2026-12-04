@@ -140,6 +140,42 @@ def _peer_turns_for_prompt(
     ]
 
 
+def compute_interaction_last_k(
+    *,
+    turn_index: int,
+    round_number: int,
+    sim_mode: str,
+    working_memory_last_k: int,
+    round_agents_len: int,
+    full_roster_len: int,
+) -> int:
+    """Peer window size for one speaker (shared by simulation and context union)."""
+    if turn_index == 1 and round_number > 1:
+        if (sim_mode or "full_round_robin").strip().lower() == "sample_k_per_round":
+            return min(
+                12,
+                max(
+                    working_memory_last_k * 2,
+                    round_agents_len * max(1, round_number - 1) * 3,
+                ),
+            )
+        return min(12, max(working_memory_last_k * 2, full_roster_len * (round_number - 1)))
+    return working_memory_last_k * 2
+
+
+def _union_turn_rows_by_id(*row_lists: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge turn rows by id; preserve first-seen order within each list, then sort by round/turn."""
+    by_id: dict[str, dict[str, Any]] = {}
+    for rows in row_lists:
+        for row in rows:
+            tid = str(row.get("id") or "")
+            if tid and tid not in by_id:
+                by_id[tid] = row
+    merged = list(by_id.values())
+    merged.sort(key=lambda t: (int(t.get("round_number") or 0), int(t.get("turn_index") or 0)))
+    return merged
+
+
 class _TurnOutcome(NamedTuple):
     conflict: bool
     input_tokens: int | None
@@ -1126,24 +1162,14 @@ async def run_simulation_task(
                         )
                     return _TurnOutcome(False, 0, 0)
 
-                if turn_index == 1 and round_number > 1:
-                    # Full round-robin: scale peer window with roster × prior rounds (capped).
-                    # sample_k_per_round: tie window to speaking cohort (Iteration 12).
-                    if sim_mode == "sample_k_per_round":
-                        interaction_last_k = min(
-                            12,
-                            max(
-                                working_memory_last_k * 2,
-                                len(round_agents) * max(1, round_number - 1) * 3,
-                            ),
-                        )
-                    else:
-                        interaction_last_k = min(
-                            12,
-                            max(working_memory_last_k * 2, len(agents) * (round_number - 1)),
-                        )
-                else:
-                    interaction_last_k = working_memory_last_k * 2
+                interaction_last_k = compute_interaction_last_k(
+                    turn_index=turn_index,
+                    round_number=round_number,
+                    sim_mode=sim_mode,
+                    working_memory_last_k=working_memory_last_k,
+                    round_agents_len=len(round_agents),
+                    full_roster_len=len(agents),
+                )
 
                 # Tier 2: shorter peer / memory context (Iteration 23).
                 peer_limit = max(1, peer_context_max_chars // 2) if tier == 2 else peer_context_max_chars
@@ -1205,15 +1231,27 @@ async def run_simulation_task(
                             interaction_last_k + len(round_agents),
                         ),
                     )
-                    extended_raw = await get_recent_interactions(
+                    extended_unfiltered = await get_recent_interactions(
                         sqlite_path,
                         simulation_id=simulation_id,
                         last_k=peer_candidate_cap,
+                    )
+                    peer_candidate_filtered = await get_recent_interactions(
+                        sqlite_path,
+                        simulation_id=simulation_id,
+                        last_k=peer_candidate_cap,
+                        before_round=round_number,
+                        exclude_agent_id=agent.agent_id,
                     )
                     recent_raw = await get_recent_interactions(
                         sqlite_path,
                         simulation_id=simulation_id,
                         last_k=interaction_last_k,
+                        before_round=round_number,
+                        exclude_agent_id=agent.agent_id,
+                    )
+                    extended_raw = _union_turn_rows_by_id(
+                        extended_unfiltered, recent_raw, peer_candidate_filtered
                     )
                     visible_for_log, _ = partition_turns_by_visibility(
                         extended_raw,
@@ -1223,8 +1261,16 @@ async def run_simulation_task(
                         network_neighbors=network_neighbors,
                         round_speaker_ids=spoke_ids,
                     )
+                    visible_for_rank, _ = partition_turns_by_visibility(
+                        peer_candidate_filtered,
+                        agent,
+                        interaction_policy,
+                        effective_visibility=effective_visibility,
+                        network_neighbors=network_neighbors,
+                        round_speaker_ids=spoke_ids,
+                    )
                     peer_pool = _peer_turns_for_prompt(
-                        visible_for_log,
+                        visible_for_rank,
                         observer_agent_id=agent.agent_id,
                         round_number=round_number,
                     )
@@ -1277,23 +1323,24 @@ async def run_simulation_task(
                         MEMORY_LOG_EXTENDED_K_CAP,
                         max(interaction_last_k * 2, interaction_last_k + len(round_agents)),
                     )
+                    peer_fetch_kw = dict(
+                        sqlite_path=sqlite_path,
+                        simulation_id=simulation_id,
+                        last_k=interaction_last_k,
+                        before_round=round_number,
+                        exclude_agent_id=agent.agent_id,
+                    )
                     if extended_last_k > interaction_last_k:
-                        extended_raw = await get_recent_interactions(
+                        extended_unfiltered = await get_recent_interactions(
                             sqlite_path,
                             simulation_id=simulation_id,
                             last_k=extended_last_k,
                         )
-                        recent_raw = await get_recent_interactions(
-                            sqlite_path,
-                            simulation_id=simulation_id,
-                            last_k=interaction_last_k,
-                        )
+                        recent_raw = await get_recent_interactions(**peer_fetch_kw)
+                        extended_raw = _union_turn_rows_by_id(extended_unfiltered, recent_raw)
                     else:
-                        extended_raw = recent_raw = await get_recent_interactions(
-                            sqlite_path,
-                            simulation_id=simulation_id,
-                            last_k=interaction_last_k,
-                        )
+                        recent_raw = await get_recent_interactions(**peer_fetch_kw)
+                        extended_raw = recent_raw
                     recent_clipped = clip_recent_interactions(
                         recent_raw,
                         max_chars=peer_limit,

@@ -215,12 +215,37 @@ def build_run_economics_payload(
     total_output_tokens: int | None,
     llm_provider: str,
     likert_responses: list[dict[str, Any]] | None = None,
+    single_author_round_calls: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Shape returned on ``GET /simulations/{id}``, export ``run.economics``, and experiment run rows.
     """
-    billing_rows = list(transcript)
-    billing_rows.extend(likert_billing_rows_from_responses(likert_responses or []))
+    sa_calls = list(single_author_round_calls or [])
+    if sa_calls:
+        billing_rows = []
+        for row in sa_calls:
+            model = (row.get("effective_model") or "").strip()
+            prov = llm_provider
+            if model.lower().startswith("claude"):
+                prov = "anthropic"
+            elif model:
+                prov = llm_provider
+            billing_rows.append(
+                {
+                    "effective_provider": prov,
+                    "effective_model": model or None,
+                    "effective_profile_id": row.get("effective_profile_id"),
+                    "input_tokens": row.get("input_tokens"),
+                    "output_tokens": row.get("output_tokens"),
+                }
+            )
+        tin = sum(int(r["input_tokens"] or 0) for r in sa_calls)
+        tout = sum(int(r["output_tokens"] or 0) for r in sa_calls)
+        total_input_tokens = tin
+        total_output_tokens = tout
+    else:
+        billing_rows = list(transcript)
+        billing_rows.extend(likert_billing_rows_from_responses(likert_responses or []))
     tier = tier_breakdown_from_transcript(transcript)
     likert_turns = len(likert_billing_rows_from_responses(likert_responses or []))
     if likert_turns:

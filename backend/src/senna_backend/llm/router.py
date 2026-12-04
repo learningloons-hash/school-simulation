@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -8,13 +9,17 @@ from senna_backend.llm.anthropic_request import (
 )
 from senna_backend.llm import claude_client
 from senna_backend.llm.llm_request_log import resolve_llm_request_logger
-from senna_backend.llm.openai_compatible_client import chat_completion_openai_compatible
+from senna_backend.llm import openai_compatible_client as oai_client
 from senna_backend.llm.routing_policies import (
     resolve_effective_provider as _resolve_effective_provider_for_policy,
     routing_policy_from_mode,
 )
 
+logger = logging.getLogger(__name__)
+
 LLMProvider = Literal["lmstudio", "anthropic"]
+
+_BASELINE_STOP_REASON_CALL_SITES = frozenset({"single_author_round"})
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,14 @@ class LLMCompletion:
     text: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    stop_reason: str | None = None
+
+
+async def chat_completion_openai_compatible(
+    **kwargs: Any,
+) -> tuple[str, int | None, int | None] | tuple[str, int | None, int | None, str | None]:
+    """Re-exported on ``router`` so tests can patch LM Studio completions (live: 4-tuple with stop)."""
+    return await oai_client.chat_completion_openai_compatible_with_stop_reason(**kwargs)
 
 
 def resolve_effective_provider(
@@ -116,21 +129,38 @@ async def llm_complete(
             random_seed=anthropic_random_seed,
         )
         effective_max = sonnet_55_effective_max_tokens(anthropic_model, max_tokens, llm_call_site)
-        t, inp, out = await claude_client.chat_completion_anthropic(
-            api_key=anthropic_api_key,
-            model=anthropic_model,
-            system_prompt=system_text,
-            user_prompt=user_text,
-            temperature=temperature,
-            max_tokens=effective_max,
-            thinking=wire_thinking,
-            effort=wire_effort,
-            random_seed=wire_seed,
-            llm_request_logger=request_logger,
-            llm_request_context=ctx,
-            settings=settings,
-        )
-        return LLMCompletion(text=t, input_tokens=inp, output_tokens=out)
+        if llm_call_site in _BASELINE_STOP_REASON_CALL_SITES:
+            t, inp, out, stop_reason = await claude_client.chat_completion_anthropic_with_stop_reason(
+                api_key=anthropic_api_key,
+                model=anthropic_model,
+                system_prompt=system_text,
+                user_prompt=user_text,
+                temperature=temperature,
+                max_tokens=effective_max,
+                thinking=wire_thinking,
+                effort=wire_effort,
+                random_seed=wire_seed,
+                llm_request_logger=request_logger,
+                llm_request_context=ctx,
+                settings=settings,
+            )
+        else:
+            t, inp, out = await claude_client.chat_completion_anthropic(
+                api_key=anthropic_api_key,
+                model=anthropic_model,
+                system_prompt=system_text,
+                user_prompt=user_text,
+                temperature=temperature,
+                max_tokens=effective_max,
+                thinking=wire_thinking,
+                effort=wire_effort,
+                random_seed=wire_seed,
+                llm_request_logger=request_logger,
+                llm_request_context=ctx,
+                settings=settings,
+            )
+            stop_reason = None
+        return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)
 
     request_logger.append(
         provider=provider,
@@ -143,7 +173,7 @@ async def llm_complete(
         extra=ctx,
     )
 
-    t, inp, out = await chat_completion_openai_compatible(
+    raw = await chat_completion_openai_compatible(
         base_url=lmstudio_base_url,
         model=lmstudio_model,
         messages=messages,
@@ -151,4 +181,16 @@ async def llm_complete(
         max_tokens=max_tokens,
         api_key=openai_compatible_api_key or None,
     )
-    return LLMCompletion(text=t, input_tokens=inp, output_tokens=out)
+    if isinstance(raw, tuple) and len(raw) == 4:
+        t, inp, out, stop_reason = raw
+    else:
+        t, inp, out = raw  # type: ignore[misc]
+        stop_reason = None
+        if llm_call_site in _BASELINE_STOP_REASON_CALL_SITES:
+            stop_reason = "unknown"
+            logger.warning(
+                "OpenAI-compatible chat completion returned 3-tuple without stop_reason "
+                "(call_site=%s); treating stop_reason as 'unknown' for baseline truncation checks",
+                llm_call_site,
+            )
+    return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)

@@ -84,7 +84,7 @@ Further fields or version bumps: amend this ADR and record in closeout / `SESSIO
 - **`GET /simulations/{id}`** transcript entries and **export** flat `transcript` include both fields.
 - **`GET /simulations/{id}/export.json`:** `export_version` **`4`** (Iteration 13 adds agent snapshot **attribute** sections; v3 fields retained). Still includes validity notes and prior bundle keys.
 - **`POST /simulations/run`:** Response body includes **`warnings[]`** for analyst-visible issues (e.g. roster or population **`groups`** not defined on the scenario); detailed lists remain in **`config_snapshot`**.
-- **`interaction_last_k`** (recent peer turns fed into prompts; orchestrator, first turn of round when `round_number > 1`): **`full_round_robin`** — `min(120, max(working_memory_last_k * 2, len(full_agents) * (round_number - 1)))`. **`sample_k_per_round`** — `min(120, max(working_memory_last_k * 2, len(round_agents) * max(1, round_number - 1) * 3))`. All other turns: `working_memory_last_k * 2`. *(The ×3 and cap 120 avoid over-fetching peer history when K ≪ agent_limit.)*
+- **`interaction_last_k`** (recent peer turns fed into prompts; orchestrator, first turn of round when `round_number > 1`): **`full_round_robin`** — `min(12, max(working_memory_last_k * 2, len(full_agents) * (round_number - 1)))`. **`sample_k_per_round`** — `min(12, max(working_memory_last_k * 2, len(round_agents) * max(1, round_number - 1) * 3))`. All other turns: `working_memory_last_k * 2`. *(The ×3 and cap 12 avoid over-fetching peer history when K ≪ agent_limit.)* Counts prior-round turns by other actors only (M-BASELINE Part A).
 
 ## Consequences
 

@@ -33,7 +33,7 @@ def _loggable_request_record(
     }
 
 
-async def chat_completion_anthropic(
+async def _anthropic_messages_request(
     *,
     api_key: str,
     model: str,
@@ -48,14 +48,7 @@ async def chat_completion_anthropic(
     llm_request_logger: Any | None = None,
     llm_request_context: dict[str, Any] | None = None,
     settings: Settings | None = None,
-) -> tuple[str, int | None, int | None]:
-    """
-    Minimal Anthropic Messages API client (system + single user turn).
-
-    ``temperature`` is ignored (omitted from the request): current Claude models reject it.
-    Sonnet 5.5 accepts ``thinking`` and ``output_config.effort`` (see migration guide).
-    Thinking blocks in responses are skipped; only ``type == "text"`` blocks are concatenated.
-    """
+) -> dict[str, Any]:
     cfg_settings = settings or get_settings()
     if anthropic_request_params_supported(model):
         resolved_thinking, resolved_effort, resolved_seed = resolve_wire_anthropic_thinking_effort(
@@ -109,7 +102,51 @@ async def chat_completion_anthropic(
         if resp.status_code >= 400:
             body = (resp.text or "").strip()[:500]
             raise RuntimeError(f"Anthropic API {resp.status_code}: {body or '(empty body)'}")
-        data = resp.json()
+        return resp.json()
+
+
+async def chat_completion_anthropic(
+    *,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float | None,
+    max_tokens: int,
+    thinking: dict[str, Any] | None = None,
+    effort: str | None = None,
+    random_seed: int | None = None,
+    timeout_s: float = 120.0,
+    llm_request_logger: Any | None = None,
+    llm_request_context: dict[str, Any] | None = None,
+    settings: Settings | None = None,
+) -> tuple[str, int | None, int | None]:
+    """
+    Minimal Anthropic Messages API client (system + single user turn).
+
+    ``temperature`` is ignored (omitted from the request): current Claude models reject it.
+    Sonnet 5.5 accepts ``thinking`` and ``output_config.effort`` (see migration guide).
+    Thinking blocks in responses are skipped; only ``type == "text"`` blocks are concatenated.
+    """
+    data = await _anthropic_messages_request(
+        api_key=api_key,
+        model=model,
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        thinking=thinking,
+        effort=effort,
+        random_seed=random_seed,
+        timeout_s=timeout_s,
+        llm_request_logger=llm_request_logger,
+        llm_request_context=llm_request_context,
+        settings=settings,
+    )
+    return _parse_anthropic_message_response(data)
+
+
+def _parse_anthropic_message_response(data: dict[str, Any]) -> tuple[str, int | None, int | None]:
     parts = data.get("content") or []
     texts: list[str] = []
     for p in parts:
@@ -132,3 +169,44 @@ async def chat_completion_anthropic(
             inp_t, out_t = None, None
 
     return out, inp_t, out_t
+
+
+def anthropic_stop_reason_from_response_data(data: dict[str, Any]) -> str | None:
+    raw = data.get("stop_reason")
+    return raw if isinstance(raw, str) else None
+
+
+async def chat_completion_anthropic_with_stop_reason(
+    *,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float | None,
+    max_tokens: int,
+    thinking: dict[str, Any] | None = None,
+    effort: str | None = None,
+    random_seed: int | None = None,
+    timeout_s: float = 120.0,
+    llm_request_logger: Any | None = None,
+    llm_request_context: dict[str, Any] | None = None,
+    settings: Settings | None = None,
+) -> tuple[str, int | None, int | None, str | None]:
+    """Router / single-author baseline: one Messages request (includes ``stop_reason``)."""
+    data = await _anthropic_messages_request(
+        api_key=api_key,
+        model=model,
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        thinking=thinking,
+        effort=effort,
+        random_seed=random_seed,
+        timeout_s=timeout_s,
+        llm_request_logger=llm_request_logger,
+        llm_request_context=llm_request_context,
+        settings=settings,
+    )
+    text, inp, out = _parse_anthropic_message_response(data)
+    return text, inp, out, anthropic_stop_reason_from_response_data(data)

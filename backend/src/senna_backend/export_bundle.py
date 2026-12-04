@@ -16,6 +16,7 @@
 - **12** — Transcript rows include ``importance_score`` + ``importance_source`` (senna-iter-49).
 - **13** — ``memory_context_log.retrieval_signals`` + weighted retrieval config fields (senna-iter-50).
 - **14** — ``agent_reflections`` table + provenance export (senna-iter-51).
+- **15** — ``single_author_round_calls`` export + ``run.run_arm`` (M-BASELINE).
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ import zipfile
 from typing import Any
 
 # Single source of truth for GET /simulations/{id}/export.json and GET /capabilities.
-EXPORT_VERSION = "14"
+EXPORT_VERSION = "15"
 
 
 def compute_cohort_summary(snapshots: list[dict]) -> list[dict]:
@@ -359,6 +360,11 @@ def build_export_zip(bundle: dict[str, Any]) -> bytes:
             )
         if reflections:
             zf.writestr("agent_reflections.csv", _csv_bytes(rf_headers, rf_rows))
+        sa_calls = bundle.get("single_author_round_calls") or []
+        if sa_calls:
+            sa_headers = list(sa_calls[0].keys())
+            sa_rows = [[x.get(h) for h in sa_headers] for x in sa_calls]
+            zf.writestr("single_author_round_calls.csv", _csv_bytes(sa_headers, sa_rows))
         aapr = bundle.get("active_agents_per_round") or []
         if aapr:
             aapr_headers = [

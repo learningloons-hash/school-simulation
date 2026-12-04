@@ -41,12 +41,14 @@ from senna_backend.export_bundle import (
     compute_cohort_summary,
 )
 from senna_backend.llm.anthropic_request import (
+    SONNET_55_MAX_TOKENS_SINGLE_AUTHOR_ROUND,
     anthropic_request_config_snapshot,
     is_claude_sonnet_5_5,
     resolve_anthropic_request_config,
     run_manifest_from_anthropic_config,
     sonnet_55_max_tokens_manifest,
 )
+from senna_backend.llm.single_author_prompt import SINGLE_AUTHOR_PROMPT_VERSION
 from senna_backend.llm.llm_request_log import llm_request_log_path
 from senna_backend.llm.model_profiles import (
     SELECTABLE_PROFILE_IDS,
@@ -68,6 +70,8 @@ from senna_backend.simulation.network import (
     undirected_neighbor_map,
 )
 from senna_backend.simulation.orchestrator import run_simulation_task
+from senna_backend.simulation.rater_transcript import render_rater_transcript
+from senna_backend.simulation.single_author import run_single_author_task
 from senna_backend.simulation.likert import (
     likert_config_snapshot_fields,
     resolve_likert_enabled,
@@ -491,6 +495,16 @@ class SimulationRunRequest(BaseModel):
         default=None,
         description="Version tag for reflection synthesis prompt (default v1).",
     )
+    run_arm: Literal["simulation", "single_author_baseline"] = Field(
+        default="simulation",
+        description="simulation (default) or single_author_baseline (one LLM call per round, M-BASELINE).",
+    )
+    single_author_max_tokens: int | None = Field(
+        default=None,
+        ge=256,
+        le=65536,
+        description="Output cap per single-author round call (baseline arm only; default 16384).",
+    )
 
     @field_validator("importance_scoring_mode")
     @classmethod
@@ -598,6 +612,56 @@ class SimulationRunResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+def _validate_single_author_baseline(
+    req: SimulationRunRequest,
+    *,
+    llm_provider: str,
+    remainder_count: int,
+    tier_list: list[int],
+    rag_effective: bool,
+    likert_effective: bool,
+    importance_effective: bool,
+    weighted_effective: bool,
+    reflection_effective: bool,
+) -> None:
+    if (req.run_arm or "simulation") != "single_author_baseline":
+        return
+    if llm_provider == "hybrid":
+        raise HTTPException(status_code=422, detail="single_author_baseline does not support llm_provider=hybrid")
+    if remainder_count > 0:
+        raise HTTPException(status_code=422, detail="single_author_baseline requires remainder_count=0")
+    if req.convergence_threshold is not None:
+        raise HTTPException(status_code=422, detail="single_author_baseline does not support convergence_threshold")
+    if rag_effective:
+        raise HTTPException(status_code=422, detail="single_author_baseline does not support rag_enabled")
+    if likert_effective:
+        raise HTTPException(status_code=422, detail="single_author_baseline does not support likert_self_report_enabled")
+    if importance_effective:
+        raise HTTPException(status_code=422, detail="single_author_baseline does not support importance_scoring_enabled")
+    if weighted_effective:
+        raise HTTPException(status_code=422, detail="single_author_baseline does not support weighted_retrieval_enabled")
+    if reflection_effective:
+        raise HTTPException(status_code=422, detail="single_author_baseline does not support reflection_enabled")
+    if 3 in tier_list:
+        raise HTTPException(status_code=422, detail="single_author_baseline does not support Tier-3 (remainder) actors")
+
+
+async def run_single_author_task_guarded(**kwargs: Any) -> None:
+    sqlite_path = str(kwargs["sqlite_path"])
+    simulation_id = str(kwargs["simulation_id"])
+    try:
+        await run_single_author_task(**kwargs)
+    except Exception as e:
+        logger.exception("Single-author baseline task failed for %s", simulation_id)
+        await set_simulation_status(
+            sqlite_path,
+            simulation_id=simulation_id,
+            status="failed",
+            current_round=0,
+            failure_reason=f"{type(e).__name__}: {e}",
+        )
+
+
 class PreflightResponse(BaseModel):
     """Pre-run estimates without queuing a simulation (Senna iter-38)."""
 
@@ -642,6 +706,7 @@ def _compute_preflight_estimate(
     active_counts_per_round: list[int] | None = None,
 ) -> PreflightEstimate:
     llm_max_tokens = req.max_tokens if req.max_tokens is not None else settings.llm_max_tokens
+    sa_max = req.single_author_max_tokens if req.single_author_max_tokens is not None else SONNET_55_MAX_TOKENS_SINGLE_AUTHOR_ROUND
     return estimate_run_preflight(
         total_rounds=req.total_rounds,
         agent_count=agent_count,
@@ -654,6 +719,8 @@ def _compute_preflight_estimate(
         round_summary_enabled=settings.round_summary_enabled,
         peer_context_max_chars=settings.peer_context_max_chars,
         working_memory_last_k=settings.working_memory_last_k,
+        run_arm=req.run_arm,
+        single_author_max_tokens=sa_max,
         likert_self_report_enabled=likert_self_report_enabled,
         importance_scoring_enabled=importance_scoring_enabled,
         importance_scoring_mode=importance_scoring_mode,
@@ -1014,7 +1081,7 @@ async def queue_simulation_run(
             slot_overrides = list(slot_overrides) + [{}] * remainder_count
 
     try:
-        _, window_warnings_q = _activity_counts_for_personas(personas_final, _req.total_rounds)
+        active_counts_q, window_warnings_q = _activity_counts_for_personas(personas_final, _req.total_rounds)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     run_warnings.extend(window_warnings_q)
@@ -1136,6 +1203,17 @@ async def queue_simulation_run(
         request_version=_req.reflection_prompt_version,
         settings=settings,
     )
+    _validate_single_author_baseline(
+        _req,
+        llm_provider=llm_provider,
+        remainder_count=remainder_count,
+        tier_list=tier_list,
+        rag_effective=rag_effective,
+        likert_effective=likert_effective,
+        importance_effective=importance_effective,
+        weighted_effective=weighted_effective,
+        reflection_effective=reflection_effective,
+    )
 
     preflight_est = _compute_preflight_estimate(
         settings,
@@ -1150,6 +1228,7 @@ async def queue_simulation_run(
         weighted_retrieval_enabled=weighted_effective,
         memory_embedding_model=memory_embedding_model,
         reflection_enabled=reflection_effective,
+        active_counts_per_round=active_counts_q,
     )
     run_warnings.extend(preflight_est.warnings)
 
@@ -1307,6 +1386,25 @@ async def queue_simulation_run(
         config_snapshot["convergence_patience"] = _req.convergence_patience
         config_snapshot["converged_at_round"] = None
 
+    single_author_max_tokens_run = (
+        _req.single_author_max_tokens
+        if _req.single_author_max_tokens is not None
+        else SONNET_55_MAX_TOKENS_SINGLE_AUTHOR_ROUND
+    )
+    if (_req.run_arm or "simulation") == "single_author_baseline":
+        config_snapshot.update(
+            {
+                "run_arm": "single_author_baseline",
+                "single_author_max_tokens": single_author_max_tokens_run,
+                "single_author_prompt_version": SINGLE_AUTHOR_PROMPT_VERSION,
+                "context_union_rule": "collective_v1",
+                "scope_tags": True,
+                "same_round_instruction": True,
+                "forbidden_prompt_substrings": list(scenario_cfg.forbidden_prompt_substrings),
+                "rater_dialogue_allowlist": list(scenario_cfg.rater_dialogue_allowlist),
+            }
+        )
+
     if experiment_id is not None:
         config_snapshot["experiment"] = {
             "experiment_id": experiment_id,
@@ -1329,8 +1427,54 @@ async def queue_simulation_run(
 
     llm_log_path = llm_request_log_path(settings.transcript_dir, sim_id)
 
-    asyncio.create_task(
-        run_simulation_task_guarded(
+    if (_req.run_arm or "simulation") == "single_author_baseline":
+        asyncio.create_task(
+            run_single_author_task_guarded(
+                sqlite_path=settings.sqlite_path,
+                simulation_id=sim_id,
+                scenario_id=_req.scenario_id,
+                total_rounds=_req.total_rounds,
+                agent_limit=_req.agent_limit,
+                random_seed=_req.random_seed,
+                prompt_version=prompt_version,
+                model_used=model_used,
+                lmstudio_model=lmstudio_model_run,
+                lmstudio_base_url=lmstudio_base_url_run,
+                llm_temperature=run_llm_temperature,
+                llm_max_tokens=llm_max_tokens,
+                working_memory_last_k=settings.working_memory_last_k,
+                llm_provider=llm_provider,
+                anthropic_api_key=settings.anthropic_api_key,
+                anthropic_model=anthropic_model_run,
+                peer_context_max_chars=settings.peer_context_max_chars,
+                personas_for_run=personas_for_task,
+                slot_overrides=slot_for_task,
+                scenario_config=scenario_cfg,
+                simulation_mode=_req.simulation_mode,
+                speakers_per_round=_req.speakers_per_round,
+                turn_order_policy=_req.turn_order_policy,
+                visibility_policy=_req.visibility_policy,
+                interaction_overlay=_req.interaction_overlay,
+                network_neighbors=neighbors_map,
+                visibility_effective=visibility_effective_str,
+                convergence_threshold=_req.convergence_threshold,
+                convergence_patience=_req.convergence_patience,
+                round_summary_enabled=settings.round_summary_enabled,
+                transcript_dir=settings.transcript_dir,
+                routing_policy=llm_provider_to_routing_policy(llm_provider),
+                routing_profile_local_id=profile_resolution.local_profile.profile_id,
+                routing_profile_frontier_id=profile_resolution.frontier_profile.profile_id,
+                openai_compatible_api_key=openai_api_key_run,
+                anthropic_thinking=anthropic_req_cfg.thinking,
+                anthropic_effort=anthropic_req_cfg.effort,
+                llm_request_log_path=llm_log_path,
+                single_author_max_tokens=single_author_max_tokens_run,
+                fidelity_tiers=tier_list,
+            )
+        )
+    else:
+        asyncio.create_task(
+            run_simulation_task_guarded(
             sqlite_path=settings.sqlite_path,
             simulation_id=sim_id,
             scenario_id=_req.scenario_id,
@@ -1449,6 +1593,23 @@ async def get_simulation_sampling_report(simulation_id: str) -> dict[str, Any]:
         return build_sampling_report_json(row.get("config_snapshot"))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.get("/simulations/{simulation_id}/rater-transcript", response_class=PlainTextResponse)
+async def get_simulation_rater_transcript(simulation_id: str) -> PlainTextResponse:
+    """Arm-neutral transcript text for rater packets (M-BASELINE)."""
+    settings = get_settings()
+    row = await get_simulation_run_status_only(settings.sqlite_path, simulation_id=simulation_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Simulation not found")
+    st = str(row.get("status") or "")
+    if st in ("pending", "running"):
+        raise HTTPException(
+            status_code=409,
+            detail="Simulation not finished; rater-transcript is available after the run completes or fails.",
+        )
+    body = await render_rater_transcript(settings.sqlite_path, simulation_id=simulation_id)
+    return PlainTextResponse(body, media_type="text/markdown; charset=utf-8")
 
 
 @router.get("/simulations/{simulation_id}/memory-context-report")
