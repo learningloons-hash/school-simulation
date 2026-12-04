@@ -1,8 +1,9 @@
 # M-SAMPLING builder closeout
 
-- **Branch:** `m-sampling`
+- **Branch:** `cursor/m-sampling-2f83` (builder brief name `m-sampling`)
+- **PR:** https://github.com/learningloons-hash/school-simulation/pull/26
 - **Base:** `main` @ `afb91d7` (fast-forwarded at start; no rebase)
-- **Head SHA:** (see PR)
+- **Head SHA:** `ddb998382f938a6403f388b156efc76fb2f4ce84`
 
 ## Files
 
