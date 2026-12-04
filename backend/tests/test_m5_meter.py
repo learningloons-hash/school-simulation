@@ -215,21 +215,97 @@ def test_H6_after_halt_rows_kept_snapshot_flagged_reserve_released(m5_env, monke
 # ---------------------------------------------------------------------------
 
 
-def test_H5_halt_never_swallowed_simulation_arm_with_likert_importance_reflection(m5_env, monkeypatch):
+_H5_CHEAP = (10, 10)  # 10*2 + 10*10 = 120 micro-USD per call at Sonnet 5.5 prices
+_H5_HEADROOM_MICRO = 1_000  # left under the hard stop; smaller than any call's worst case
+
+# Persisted results per halt site, one per completed LLM call when nothing is swallowed.
+_H5_RESULT_SQL = {
+    "importance_per_turn": "SELECT COUNT(*) AS n FROM agent_turns WHERE simulation_id = ? AND importance_score IS NOT NULL",
+    "reflection": "SELECT COUNT(*) AS n FROM agent_reflections WHERE simulation_id = ?",
+    "likert_round_end": (
+        "SELECT COUNT(*) AS n FROM (SELECT DISTINCT round_number, agent_id FROM agent_round_likert "
+        "WHERE simulation_id = ?)"
+    ),
+}
+
+
+def _h5_results_match_calls(sid: str, site: str) -> tuple[int, int]:
+    """(persisted results at ``site``, completed ``site`` calls). A swallowed halt writes a
+    fallback result (empty importance / reflection, ``[LLM error]`` Likert) with no call."""
+    rows = db_rows(_H5_RESULT_SQL[site], sid)[0]["n"]
+    calls = sum(1 for e in _sim_actuals(sid) if e["call_site"] == site)
+    return rows, calls
+
+
+@pytest.mark.parametrize("halt_site", ["importance_per_turn", "reflection", "likert_round_end"])
+def test_H5_halt_never_swallowed_simulation_arm_with_likert_importance_reflection(m5_env, monkeypatch, halt_site):
+    """A hard-stop halt raised at an importance / reflection / Likert call must end the run.
+
+    Under D3a (hard stop = max(2 x estimate, estimate + one worst-case call)) the preflight
+    estimate for this config covers even worst-case usage on every call, so a plain
+    worst-case run never crosses the hard stop. The scenario therefore steers the crossing:
+    pass 1 (cheap usage) records the deterministic call-site order (``llm_concurrency_cap=1``)
+    and the hard stop; pass 2 replays the same config and makes the call just before the
+    second ``halt_site`` call report enough input tokens to leave only 1,000 micro-USD under
+    the hard stop, so the meter's pre-call check halts exactly at ``halt_site``.
+    """
     paid_env(monkeypatch)
     monkeypatch.setenv("IMPORTANCE_SCORING_ENABLED", "true")
     monkeypatch.setenv("REFLECTION_ENABLED", "true")
     monkeypatch.setenv("REFLECTION_TRIGGER_THRESHOLD", "1")
     setup_ledger()
-    fake = install_http(monkeypatch, FakeHTTP(usage=worst_case_usage))
+
+    # Pass 1: calibrate (completes; nothing near the hard stop).
+    install_http(monkeypatch, FakeHTTP(usage=lambda p: _H5_CHEAP))
     with api_client() as c:
         add_synth_scenario(c, rounds=6, likert=True)
+        cal = paid_experiment_run(c, total_rounds=6, llm_concurrency_cap=1)
+    assert cal["status"] == "completed", cal.get("failure_reason")
+    order = [e["call_site"] for e in _sim_actuals(cal["id"])]
+    cal_rows, cal_calls = _h5_results_match_calls(cal["id"], halt_site)
+    assert cal_rows == cal_calls > 0, ("one persisted result per call premise", halt_site, cal_rows, cal_calls)
+    hard_stop_micro = round(cal["config_snapshot"]["spend"]["hard_stop_usd"] * 1e6)
+    target_positions = [i for i, s in enumerate(order) if s == halt_site]
+    assert len(target_positions) >= 2, (halt_site, order)
+    halt_index = target_positions[1]
+    trigger_index = halt_index - 1
+    assert trigger_index >= 0
+
+    # Pass 2: same config; call ``trigger_index`` lifts spend to hard_stop - headroom.
+    state = {"n": 0, "spent": 0}
+
+    def steer(_payload):
+        i = state["n"]
+        state["n"] += 1
+        if i == trigger_index:
+            inp = max(1, (hard_stop_micro - state["spent"] - _H5_HEADROOM_MICRO) // 2)
+            state["spent"] += inp * 2
+            return (inp, 0)
+        state["spent"] += _H5_CHEAP[0] * 2 + _H5_CHEAP[1] * 10
+        return _H5_CHEAP
+
+    fake = install_http(monkeypatch, FakeHTTP(usage=steer))
+    with api_client() as c:
         run = paid_experiment_run(c, total_rounds=6, llm_concurrency_cap=1)
     sid = run["id"]
-    assert len(_sim_actuals(sid)) == len(fake.calls)
+    acts = _sim_actuals(sid)
+    spend = run["config_snapshot"]["spend"]
+    assert round(spend["hard_stop_usd"] * 1e6) == hard_stop_micro, "pass 2 config differs from calibration"
+    # Same deterministic order up to the trigger, and nothing reached the wire after it.
+    assert [e["call_site"] for e in acts] == order[: trigger_index + 1], "call order diverged from calibration"
+    assert len(fake.calls) == trigger_index + 1, (
+        f"HTTP calls after the halt at {halt_site}: {len(fake.calls)} > {trigger_index + 1}"
+    )
+    assert sum(e["usd_micro"] for e in acts) <= hard_stop_micro
+    assert spend["hard_stopped"] is True
+    rows, calls = _h5_results_match_calls(sid, halt_site)
+    assert rows == calls, (
+        f"halt at {halt_site} was swallowed: {rows} persisted results for {calls} completed calls"
+    )
     hits = scan_db_text(HALT_NEEDLES + ("[LLM error]",), skip_tables=("simulation_runs",))
     assert hits == [], f"halt text persisted as content rows: {hits}"
     assert run["status"] == "failed" and (run.get("failure_reason") or "").startswith("spend_guard_halt:"), (
+        halt_site,
         run["status"],
         run.get("failure_reason"),
     )
