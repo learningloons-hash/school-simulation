@@ -557,7 +557,7 @@ async def _retried_run(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 async def test_F4_version_rows_and_csv(monkeypatch, tmp_path):
     _db, _sid, bundle = await _retried_run(monkeypatch, tmp_path)
-    assert EXPORT_VERSION == "15"
+    assert EXPORT_VERSION == "16"
     calls = bundle["single_author_round_calls"]
     assert [(c["round_number"], c["attempt"]) for c in calls] == [(1, 1), (2, 1), (2, 2), (3, 1)]
     for c in calls:
@@ -614,7 +614,7 @@ async def test_F4_status_endpoint_economics_equals_round_call_sum(monkeypatch, t
 def test_F4_capabilities_and_experiment_run_arm(monkeypatch):
     fake = install(monkeypatch, Fake())
     with api_client() as client:
-        assert client.get("/capabilities").json()["export_version"] == "15"
+        assert client.get("/capabilities").json()["export_version"] == "16"
         add_scenario(client, make_mapping(rounds=2))
         r = client.post(
             "/experiments",
