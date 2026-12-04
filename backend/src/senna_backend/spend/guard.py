@@ -49,8 +49,16 @@ def is_run_paid(
     settings: Settings | None = None,
     openai_compatible_api_key: str = "",
 ) -> bool:
-    """Paid if anthropic/openai-compatible with key or non-lmstudio pricing_key."""
+    """Paid if anthropic/openai-compatible with key or non-lmstudio pricing_key.
+
+    ``llm_provider`` must be the resolved value (explicit request wins over profile;
+    see ``resolve_run_llm_provider``). For ``lmstudio``, paid only when the
+    resolved local OpenAI-compatible leg supplies an API key.
+    """
     settings = settings or get_settings()
+    provider = (llm_provider or "").strip().lower()
+    if provider == "lmstudio":
+        return bool(openai_compatible_api_key.strip())
     primary = profile_resolution.primary_profile
     pricing = (primary.pricing_key or "").strip().lower()
     if primary.api_key_env:
@@ -59,7 +67,6 @@ def is_run_paid(
         return True
     if openai_compatible_api_key.strip():
         return True
-    provider = (llm_provider or "").strip().lower()
     if provider in ("anthropic", "hybrid"):
         if provider == "anthropic":
             return bool(settings.anthropic_api_key.strip())
