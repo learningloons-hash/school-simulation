@@ -19,6 +19,7 @@ from senna_backend.llm.importance_prompts import (
 )
 from senna_backend.llm.anthropic_request import RunLLMExtras
 from senna_backend.llm.router import effective_model_id, llm_complete
+from senna_backend.spend.errors import SpendGuardHalt
 from senna_backend.llm.routing_policies import resolve_effective_provider
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,8 @@ async def score_turn_importance(
             in_acc += completion.input_tokens
         if completion.output_tokens is not None:
             out_acc += completion.output_tokens
+    except SpendGuardHalt:
+        raise
     except Exception as exc:
         logger.warning("importance scoring LLM failed round=%s turn=%s: %s", round_number, turn_index, exc)
         raw = ""
@@ -199,6 +202,8 @@ async def score_round_importance_batch(
             in_acc += completion.input_tokens
         if completion.output_tokens is not None:
             out_acc += completion.output_tokens
+    except SpendGuardHalt:
+        raise
     except Exception as exc:
         logger.warning("batch importance scoring failed round=%s: %s", round_number, exc)
         raw = ""

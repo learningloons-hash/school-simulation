@@ -17,6 +17,7 @@
 - **13** — ``memory_context_log.retrieval_signals`` + weighted retrieval config fields (senna-iter-50).
 - **14** — ``agent_reflections`` table + provenance export (senna-iter-51).
 - **15** — ``single_author_round_calls`` export + ``run.run_arm`` (M-BASELINE).
+- **16** — ``run.study_label`` + ``run.spend`` ledger snapshot (M5 spend guard).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ import zipfile
 from typing import Any
 
 # Single source of truth for GET /simulations/{id}/export.json and GET /capabilities.
-EXPORT_VERSION = "15"
+EXPORT_VERSION = "16"
 
 
 def compute_cohort_summary(snapshots: list[dict]) -> list[dict]:

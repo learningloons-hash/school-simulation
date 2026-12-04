@@ -37,6 +37,7 @@ from senna_backend.config import get_settings
 from senna_backend.llm.anthropic_request import RunLLMExtras, resolve_anthropic_request_config
 from senna_backend.llm.llm_request_log import LLMRequestLogger
 from senna_backend.llm.router import effective_model_id, llm_complete, resolve_effective_provider
+from senna_backend.spend.errors import SpendGuardHalt
 from senna_backend.llm.context_clip import clip_memory_lines, clip_recent_interactions
 from senna_backend.llm.state_parse import resolve_state_from_response
 from senna_backend.llm.likert_parse import resolve_likert_per_indicator
@@ -567,6 +568,8 @@ async def _collect_round_end_likert(
                 in_acc += in_tokens
             if out_tokens is not None:
                 out_acc += out_tokens
+        except SpendGuardHalt:
+            raise
         except Exception as llm_err:
             raw_response = f"[LLM error] {type(llm_err).__name__}: {llm_err}"
 
@@ -1560,6 +1563,8 @@ async def run_simulation_task(
                     turn_llm_attempted = True
                     raw_response = completion.text
                     in_tok, out_tok = completion.input_tokens, completion.output_tokens
+                except SpendGuardHalt:
+                    raise
                 except Exception as llm_err:
                     turn_llm_attempted = True
                     turn_llm_failed = True

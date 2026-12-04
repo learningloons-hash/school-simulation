@@ -36,6 +36,7 @@ from senna_backend.llm.model_profiles import ANTHROPIC_DEFAULT_ID, LOCAL_LMSTUDI
 from senna_backend.llm.prompt_templates import build_system_prompt, simplified_persona_prompt
 from senna_backend.llm.round_summary import build_round_summary
 from senna_backend.llm.router import LLMCompletion, effective_model_id, llm_complete
+from senna_backend.spend.errors import SpendGuardHalt
 from senna_backend.llm.routing_policies import (
     llm_provider_to_routing_policy,
     resolve_effective_profile_id,
@@ -593,6 +594,8 @@ async def run_single_author_task(
                 in_tok = completion.input_tokens
                 out_tok = completion.output_tokens
                 stop_reason = completion.stop_reason
+            except SpendGuardHalt:
+                raise
             except Exception as llm_err:
                 llm_error = True
                 logger.error(
@@ -634,7 +637,11 @@ async def run_single_author_task(
                 effective_model=eff_model,
                 thinking=thinking_json,
                 effort=effort_str,
-                max_tokens=wire_max_tokens,
+                max_tokens=(
+                    completion.wire_max_tokens
+                    if completion is not None and completion.wire_max_tokens is not None
+                    else wire_max_tokens
+                ),
                 parse_ok=parse_ok,
                 missing_slots_json=missing_json,
                 outside_text_chars=outside_chars,

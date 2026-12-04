@@ -88,6 +88,8 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--model-profile-id", default="local_lmstudio_default")
     p.add_argument("--dry-run", action="store_true", help="Print preflight and sample prompt; no network")
     p.add_argument("--yes-spend", action="store_true", help="Required for non-local paid providers")
+    p.add_argument("--study-label", default=None, help="Registered M5 study label (paid runs)")
+    p.add_argument("--spend-cap-sgd", type=float, default=None, help="Optional per-run cap (SGD)")
     return p.parse_args()
 
 
@@ -260,6 +262,8 @@ def _simulation_run_request(args: argparse.Namespace, *, seed: int) -> Simulatio
         model_profile_id=args.model_profile_id,
         run_arm="single_author_baseline",
         llm_provider=llm_provider,
+        study_label=args.study_label,
+        spend_cap_sgd=args.spend_cap_sgd,
     )
 
 
@@ -350,7 +354,17 @@ async def _main_async(args: argparse.Namespace) -> int:
         import json
 
         print(json.dumps({"warnings": [], "preflight": pf}, indent=2), flush=True)
-        resp = await queue_simulation_run(settings, req)
+        try:
+            resp = await queue_simulation_run(settings, req)
+        except Exception as exc:
+            from fastapi import HTTPException
+
+            if isinstance(exc, HTTPException) and exc.status_code == 409:
+                import json
+
+                print(json.dumps(exc.detail, indent=2), file=sys.stderr)
+                return 3
+            raise
         print(f"queued simulation_id={resp.id}", flush=True)
         await wait_for_simulation_terminal(
             sqlite_path=settings.sqlite_path,

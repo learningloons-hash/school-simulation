@@ -30,6 +30,7 @@ class LLMCompletion:
     input_tokens: int | None = None
     output_tokens: int | None = None
     stop_reason: str | None = None
+    wire_max_tokens: int | None = None
 
 
 async def chat_completion_openai_compatible(
@@ -72,6 +73,27 @@ def effective_model_id(
         return m if m else "anthropic"
     m = (lmstudio_model or "").strip()
     return m if m else "lmstudio"
+
+
+def _paid_call(
+    *,
+    provider: LLMProvider,
+    anthropic_api_key: str,
+    openai_compatible_api_key: str,
+) -> bool:
+    if provider == "anthropic" and anthropic_api_key.strip():
+        return True
+    return bool(openai_compatible_api_key.strip())
+
+
+def _resolve_pricing_key(provider: LLMProvider, *, anthropic_model: str, paid: bool) -> str:
+    if not paid:
+        return "lmstudio"
+    if provider == "anthropic":
+        from senna_backend.llm.model_profiles import resolve_anthropic_pricing_key
+
+        return resolve_anthropic_pricing_key(anthropic_model)
+    return "openai"
 
 
 async def llm_complete(
@@ -118,6 +140,10 @@ async def llm_complete(
     ctx = dict(llm_request_context or {})
     ctx.setdefault("call_site", llm_call_site)
 
+    wire_max = max_tokens
+    wire_thinking: dict[str, Any] | None = None
+    wire_effort: str | None = None
+    wire_seed: int | None = None
     if provider == "anthropic":
         if not anthropic_api_key.strip():
             raise ValueError("anthropic_api_key is empty; set ANTHROPIC_API_KEY or choose llm_provider=lmstudio")
@@ -128,7 +154,48 @@ async def llm_complete(
             anthropic_effort=anthropic_effort,
             random_seed=anthropic_random_seed,
         )
-        effective_max = sonnet_55_effective_max_tokens(anthropic_model, max_tokens, llm_call_site)
+        wire_max = sonnet_55_effective_max_tokens(anthropic_model, max_tokens, llm_call_site)
+
+    paid = _paid_call(
+        provider=provider,
+        anthropic_api_key=anthropic_api_key,
+        openai_compatible_api_key=openai_compatible_api_key,
+    )
+    from senna_backend.spend.meter import (
+        adhoc_paid_allowed,
+        current_run_spend_meter,
+        refuse_adhoc_paid_call,
+    )
+
+    from senna_backend.spend.guard import spend_guard_active
+
+    meter = current_run_spend_meter()
+    if (
+        paid
+        and spend_guard_active(settings)
+        and meter is None
+        and not adhoc_paid_allowed()
+    ):
+        refuse_adhoc_paid_call()
+
+    pricing_key = _resolve_pricing_key(provider, anthropic_model=anthropic_model, paid=paid)
+    model_id = anthropic_model if provider == "anthropic" else lmstudio_model
+    worst_micro = 0
+    if paid and meter is not None:
+        worst_micro = meter._worst_case_micro(
+            system_text=system_text,
+            user_text=user_text,
+            wire_max_tokens=wire_max,
+            pricing_key=pricing_key,
+        )
+        await meter.before_call(
+            system_text=system_text,
+            user_text=user_text,
+            wire_max_tokens=wire_max,
+            pricing_key=pricing_key,
+        )
+
+    if provider == "anthropic":
         if llm_call_site in _BASELINE_STOP_REASON_CALL_SITES:
             t, inp, out, stop_reason = await claude_client.chat_completion_anthropic_with_stop_reason(
                 api_key=anthropic_api_key,
@@ -136,7 +203,7 @@ async def llm_complete(
                 system_prompt=system_text,
                 user_prompt=user_text,
                 temperature=temperature,
-                max_tokens=effective_max,
+                max_tokens=wire_max,
                 thinking=wire_thinking,
                 effort=wire_effort,
                 random_seed=wire_seed,
@@ -151,7 +218,7 @@ async def llm_complete(
                 system_prompt=system_text,
                 user_prompt=user_text,
                 temperature=temperature,
-                max_tokens=effective_max,
+                max_tokens=wire_max,
                 thinking=wire_thinking,
                 effort=wire_effort,
                 random_seed=wire_seed,
@@ -160,37 +227,58 @@ async def llm_complete(
                 settings=settings,
             )
             stop_reason = None
-        return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)
-
-    request_logger.append(
-        provider=provider,
-        model_id=lmstudio_model,
-        thinking=None,
-        effort=None,
-        max_tokens=max_tokens,
-        temperature=temperature,
-        seed=None,
-        extra=ctx,
-    )
-
-    raw = await chat_completion_openai_compatible(
-        base_url=lmstudio_base_url,
-        model=lmstudio_model,
-        messages=messages,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        api_key=openai_compatible_api_key or None,
-    )
-    if isinstance(raw, tuple) and len(raw) == 4:
-        t, inp, out, stop_reason = raw
     else:
-        t, inp, out = raw  # type: ignore[misc]
-        stop_reason = None
-        if llm_call_site in _BASELINE_STOP_REASON_CALL_SITES:
-            stop_reason = "unknown"
-            logger.warning(
-                "OpenAI-compatible chat completion returned 3-tuple without stop_reason "
-                "(call_site=%s); treating stop_reason as 'unknown' for baseline truncation checks",
-                llm_call_site,
-            )
-    return LLMCompletion(text=t, input_tokens=inp, output_tokens=out, stop_reason=stop_reason)
+        request_logger.append(
+            provider=provider,
+            model_id=lmstudio_model,
+            thinking=None,
+            effort=None,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            seed=None,
+            extra=ctx,
+        )
+        raw = await chat_completion_openai_compatible(
+            base_url=lmstudio_base_url,
+            model=lmstudio_model,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            api_key=openai_compatible_api_key or None,
+        )
+        if isinstance(raw, tuple) and len(raw) == 4:
+            t, inp, out, stop_reason = raw
+        else:
+            t, inp, out = raw  # type: ignore[misc]
+            stop_reason = None
+            if llm_call_site in _BASELINE_STOP_REASON_CALL_SITES:
+                stop_reason = "unknown"
+                logger.warning(
+                    "OpenAI-compatible chat completion returned 3-tuple without stop_reason "
+                    "(call_site=%s); treating stop_reason as 'unknown' for baseline truncation checks",
+                    llm_call_site,
+                )
+
+    completion = LLMCompletion(
+        text=t,
+        input_tokens=inp,
+        output_tokens=out,
+        stop_reason=stop_reason,
+        wire_max_tokens=wire_max,
+    )
+
+    if paid and meter is not None:
+        await meter.after_call(
+            system_text=system_text,
+            user_text=user_text,
+            wire_max_tokens=wire_max,
+            pricing_key=pricing_key,
+            model_id=model_id,
+            provider=provider,
+            call_site=llm_call_site,
+            input_tokens=inp,
+            output_tokens=out,
+            worst_micro=worst_micro,
+        )
+
+    return completion

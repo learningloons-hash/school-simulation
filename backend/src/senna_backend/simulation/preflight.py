@@ -453,15 +453,28 @@ def preflight_cost_for_estimate(est: PreflightEstimate) -> float:
     return float(est.estimated_cost_usd)
 
 
-def preflight_cost_for_request(req: Any, settings: Any | None = None) -> float:
+async def preflight_cost_for_request_async(req: Any, settings: Any | None = None) -> float:
     """M5 hook (§9.3): USD envelope from a run request (matches POST /simulations/preflight)."""
-    import asyncio
-
     from senna_backend.api.simulations import SimulationRunRequest, build_preflight_response
     from senna_backend.config import get_settings
 
     settings = settings or get_settings()
     if not isinstance(req, SimulationRunRequest):
         req = SimulationRunRequest.model_validate(req)
-    resp = asyncio.run(build_preflight_response(settings, req))
+    resp = await build_preflight_response(settings, req)
     return float(resp.preflight.get("estimated_cost_usd") or 0.0)
+
+
+def preflight_cost_for_request(req: Any, settings: Any | None = None) -> float:
+    """Sync wrapper; safe inside or outside a running event loop (M5 N2)."""
+    import asyncio
+    import concurrent.futures
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(preflight_cost_for_request_async(req, settings=settings))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        fut = pool.submit(lambda: asyncio.run(preflight_cost_for_request_async(req, settings=settings)))
+        return float(fut.result())

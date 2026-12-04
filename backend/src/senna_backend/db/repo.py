@@ -30,8 +30,10 @@ async def create_simulation_run(
     model_used: str,
     config_snapshot: dict[str, Any] | None = None,
     experiment_id: str | None = None,
+    study_label: str | None = None,
+    simulation_id: str | None = None,
 ) -> str:
-    sim_id = uuid.uuid4().hex
+    sim_id = (simulation_id or "").strip() or uuid.uuid4().hex
     current_round = 0
     config_snapshot_json = json.dumps(config_snapshot, sort_keys=True) if config_snapshot is not None else None
 
@@ -40,9 +42,9 @@ async def create_simulation_run(
             """
             INSERT INTO simulation_runs (
               id, name, scenario_id, status, total_rounds, current_round,
-              random_seed, prompt_version, model_used, config_snapshot, experiment_id
+              random_seed, prompt_version, model_used, config_snapshot, experiment_id, study_label
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """,
             (
                 sim_id,
@@ -56,6 +58,7 @@ async def create_simulation_run(
                 model_used,
                 config_snapshot_json,
                 experiment_id,
+                study_label,
             ),
         )
         await db.commit()
@@ -1625,6 +1628,10 @@ async def get_simulation_export_bundle(sqlite_path: str, *, simulation_id: str) 
         sa_calls = await list_single_author_round_calls(sqlite_path, simulation_id=simulation_id)
         run_arm = str((cfg_run or {}).get("run_arm") or "simulation")
         run["run_arm"] = run_arm
+        if (cfg_run or {}).get("study_label") is not None:
+            run["study_label"] = (cfg_run or {}).get("study_label")
+        if (cfg_run or {}).get("spend") is not None:
+            run["spend"] = (cfg_run or {}).get("spend")
 
         run["economics"] = build_run_economics_payload(
             transcript,
@@ -1932,15 +1939,16 @@ async def create_experiment(
     base_random_seed: int,
     base_total_rounds: int,
     status: str = "pending",
+    study_label: str | None = None,
 ) -> str:
     exp_id = uuid.uuid4().hex
     async with aiosqlite.connect(sqlite_path) as db:
         await db.execute(
             """
-            INSERT INTO experiments (id, name, scenario_id, base_random_seed, base_total_rounds, status)
-            VALUES (?, ?, ?, ?, ?, ?);
+            INSERT INTO experiments (id, name, scenario_id, base_random_seed, base_total_rounds, status, study_label)
+            VALUES (?, ?, ?, ?, ?, ?, ?);
             """,
-            (exp_id, name, scenario_id, base_random_seed, base_total_rounds, status),
+            (exp_id, name, scenario_id, base_random_seed, base_total_rounds, status, study_label),
         )
         await db.commit()
     return exp_id

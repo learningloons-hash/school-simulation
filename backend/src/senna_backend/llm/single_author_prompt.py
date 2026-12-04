@@ -8,6 +8,18 @@ from typing import Any, Iterable
 
 SINGLE_AUTHOR_PROMPT_VERSION = "v1"
 
+SINGLE_AUTHOR_OUTPUT_INSTRUCTION_BLOCK: tuple[str, ...] = (
+    "Write every actor's contribution for this round.",
+    "Output style per slot: 3–6 concise in-character sentences only, then a <state> block:",
+    '<state>{"support_level": <0-1>, "resistance_level": <0-1>, '
+    '"workload_stress": <0-1>, "belief_posture": "<label>", "perceived_conflict": <true|false>}</state>',
+    "",
+    "Use this delimiter format for each slot in turn order:",
+    "=== TURN <turn_index> | <agent_id> ===",
+    "<lines>",
+    "=== END TURN <turn_index> ===",
+)
+
 DEFAULT_FORBIDDEN_PROMPT_SUBSTRINGS: tuple[str, ...] = (
     "correspondence",
     "true item",
@@ -156,19 +168,7 @@ def build_single_author_user_prompt(
             ]
         )
         parts.extend(block)
-    parts.extend(
-        [
-            "Write every actor's contribution for this round.",
-            "Output style per slot: 3–6 concise in-character sentences only, then a <state> block:",
-            '<state>{"support_level": <0-1>, "resistance_level": <0-1>, '
-            '"workload_stress": <0-1>, "belief_posture": "<label>", "perceived_conflict": <true|false>}</state>',
-            "",
-            "Use this delimiter format for each slot in turn order:",
-            "=== TURN <turn_index> | <agent_id> ===",
-            "<lines>",
-            "=== END TURN <turn_index> ===",
-        ]
-    )
+    parts.extend(list(SINGLE_AUTHOR_OUTPUT_INSTRUCTION_BLOCK))
     return "\n".join(parts)
 
 
@@ -189,6 +189,11 @@ def validate_frozen_single_author_material(
             programme_type,
             policy_schedule_text,
             activity_windows_text,
+            *SINGLE_AUTHOR_OUTPUT_INSTRUCTION_BLOCK,
+            build_single_author_system_prompt(
+                scenario_title=scenario_title,
+                programme_type=programme_type,
+            ),
             *slot_persona_blocks,
             *[n for n in handover_notes if n],
         ]
