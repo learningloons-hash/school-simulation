@@ -37,7 +37,7 @@ from senna_backend.study_matrix import (
     inclusion_draws_for_matrix,
     load_matrix,
     matrix_canonical_sha256,
-    scenario_config_for_run_async,
+    scenario_config_for_run,
 )
 
 
@@ -84,6 +84,7 @@ def _matrix_block(run: MatrixRunSpec) -> dict:
         "tenure_draw_id": run.tenure_draw_id,
         "activity_windows_sha256": run.activity_windows_sha256,
         "model_profile_id": run.model_profile_id,
+        "scenario_resolution_source": run.scenario_resolution_source,
     }
 
 
@@ -133,9 +134,7 @@ async def _preflight_row(
     sqlite_path: str | None,
 ) -> dict:
     req = _build_request(run, provider=provider, study_label=study_label)
-    scenario_cfg = await scenario_config_for_run_async(
-        run, repo_root=REPO_ROOT, sqlite_path=sqlite_path
-    )
+    scenario_cfg = scenario_config_for_run(run, repo_root=REPO_ROOT, sqlite_path=sqlite_path)
     pf = await build_preflight_response(settings, req, scenario_cfg_override=scenario_cfg)
     est_usd = float(pf.preflight.get("estimated_cost_usd") or 0.0)
     llm_provider = resolve_run_llm_provider(
@@ -234,29 +233,39 @@ async def _register_case_scenarios(doc: dict, *, sqlite_path: str) -> None:
         seen.add(sid)
 
 
-async def _dry_run_matrix(
-    doc: dict,
+async def _gather_preflight_rows(
     runs: list[MatrixRunSpec],
+    *,
+    settings: Settings,
+    study_label: str | None,
+    provider: str | None,
+    sqlite_path: str | None,
+) -> list[dict]:
+    rows: list[dict] = []
+    for run in runs:
+        rows.append(
+            await _preflight_row(
+                settings,
+                run,
+                provider=provider,
+                study_label=study_label,
+                sqlite_path=sqlite_path,
+            )
+        )
+    return rows
+
+
+def _finalize_dry_run_matrix(
+    rows: list[dict],
     *,
     settings: Settings,
     ledger_path: Path,
     study_label: str | None,
-    provider: str | None,
-    sqlite_path: str | None,
 ) -> tuple[list[dict], float, dict, list[str]]:
-    rows: list[dict] = []
     total_usd = 0.0
     all_pricing_keys: list[str] = []
     any_paid = False
-    for run in runs:
-        row = await _preflight_row(
-            settings,
-            run,
-            provider=provider,
-            study_label=study_label,
-            sqlite_path=sqlite_path,
-        )
-        rows.append(row)
+    for row in rows:
         total_usd += row["est_usd"]
         for pk in row["pricing_keys"]:
             if pk not in all_pricing_keys:
@@ -295,6 +304,50 @@ async def _dry_run_matrix(
     return rows, total_usd, verdict, []
 
 
+def _dry_run_matrix_sync(
+    runs: list[MatrixRunSpec],
+    *,
+    settings: Settings,
+    ledger_path: Path,
+    study_label: str | None,
+    provider: str | None,
+    sqlite_path: str | None,
+) -> tuple[list[dict], float, dict, list[str]]:
+    rows = asyncio.run(
+        _gather_preflight_rows(
+            runs,
+            settings=settings,
+            study_label=study_label,
+            provider=provider,
+            sqlite_path=sqlite_path,
+        )
+    )
+    return _finalize_dry_run_matrix(
+        rows, settings=settings, ledger_path=ledger_path, study_label=study_label
+    )
+
+
+async def _dry_run_matrix_async(
+    runs: list[MatrixRunSpec],
+    *,
+    settings: Settings,
+    ledger_path: Path,
+    study_label: str | None,
+    provider: str | None,
+    sqlite_path: str | None,
+) -> tuple[list[dict], float, dict, list[str]]:
+    rows = await _gather_preflight_rows(
+        runs,
+        settings=settings,
+        study_label=study_label,
+        provider=provider,
+        sqlite_path=sqlite_path,
+    )
+    return _finalize_dry_run_matrix(
+        rows, settings=settings, ledger_path=ledger_path, study_label=study_label
+    )
+
+
 def _print_dry_run(
     doc: dict,
     rows: list[dict],
@@ -312,7 +365,12 @@ def _print_dry_run(
         f"ledger remaining_usd_before={verdict.get('remaining_usd_before')} "
         f"remaining_usd_after={verdict.get('remaining_usd_after')}"
     )
-    print(f"runs={len(rows)} total_usd={total_usd:.4f} total_sgd={sgd(total_usd):.4f}")
+    priced_n = sum(1 for row in rows if row["run"].pricing_status == "priced")
+    unpriced_n = len(rows) - priced_n
+    print(
+        f"runs={priced_n} priced (Anthropic) + {unpriced_n} unpriced (OpenAI) = {len(rows)} rows "
+        f"| total_usd={total_usd:.4f} total_sgd={sgd(total_usd):.4f}"
+    )
     print(
         f"matrix_reserve_usd={reserve_usd:.4f} matrix_reserve_sgd={sgd(reserve_usd):.4f} "
         f"(margin 1.00 gate)"
@@ -330,7 +388,7 @@ def _print_dry_run(
             print(f"  reason: {r.get('code')}: {r.get('message')}")
 
 
-async def _dry_run(args: argparse.Namespace) -> int:
+def _dry_run(args: argparse.Namespace) -> int:
     path = Path(args.matrix)
     doc = load_matrix(path)
     study_label = None if args.provider == "lmstudio" else args.study_label
@@ -351,8 +409,7 @@ async def _dry_run(args: argparse.Namespace) -> int:
     if args.ledger:
         os.environ["SENNA_SPEND_LEDGER_PATH"] = str(ledger_path)
 
-    rows, total_usd, verdict, ledger_errors = await _dry_run_matrix(
-        doc,
+    rows, total_usd, verdict, ledger_errors = _dry_run_matrix_sync(
         runs,
         settings=settings,
         ledger_path=ledger_path,
@@ -461,8 +518,7 @@ async def _execute(args: argparse.Namespace) -> int:
     if args.ledger:
         os.environ["SENNA_SPEND_LEDGER_PATH"] = str(ledger_path)
 
-    rows, total_usd, verdict, ledger_errors = await _dry_run_matrix(
-        doc,
+    rows, total_usd, verdict, ledger_errors = await _dry_run_matrix_async(
         runs,
         settings=settings,
         ledger_path=ledger_path,
@@ -559,7 +615,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.execute:
         return asyncio.run(_execute(args))
-    return asyncio.run(_dry_run(args))
+    return _dry_run(args)
 
 
 if __name__ == "__main__":

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
+
+ScenarioResolutionSource = Literal["scenario_yaml", "user_scenarios", "builtin"]
 
 import yaml
 
@@ -61,6 +63,7 @@ class MatrixRunSpec:
     tenure_draw_id: str
     activity_windows_sha256: str | None
     pricing_status: str  # priced | unpriced | hybrid_execute_refused
+    scenario_resolution_source: ScenarioResolutionSource
 
 
 def load_scenario_document(path: Path) -> ScenarioConfig:
@@ -92,38 +95,21 @@ def default_repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def _load_scenario_from_sqlite_sync(sqlite_path: str, scenario_id: str) -> ScenarioConfig | None:
-    from senna_backend.scenarios.loader import load_scenario_for_run
-
+def _read_user_scenario_json_readonly(sqlite_path: str, scenario_id: str) -> str | None:
+    """Read-only SELECT from user_scenarios; never creates or writes the DB file."""
+    abs_path = Path(sqlite_path).resolve()
+    uri = f"file:{abs_path}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
     try:
-        cfg, _ = asyncio.run(load_scenario_for_run(sqlite_path, scenario_id))
-        return cfg
-    except KeyError:
-        return None
-
-
-async def load_scenario_for_matrix_run(
-    *,
-    scenario_id: str,
-    scenario_yaml_path: str | None,
-    repo_root: Path,
-    sqlite_path: str | None = None,
-) -> ScenarioConfig:
-    """Async resolver for matrix runner (safe inside asyncio.run dry-run)."""
-    if sqlite_path and Path(sqlite_path).is_file():
-        from senna_backend.scenarios.loader import load_scenario_for_run
-
-        try:
-            cfg, _ = await load_scenario_for_run(sqlite_path, scenario_id)
-            return cfg
-        except KeyError:
-            pass
-    return resolve_scenario_config(
-        scenario_id,
-        scenario_yaml_path=scenario_yaml_path,
-        repo_root=repo_root,
-        sqlite_path=None,
-    )
+        row = conn.execute(
+            "SELECT document_json FROM user_scenarios WHERE scenario_id = ?;",
+            (scenario_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return str(row[0])
+    finally:
+        conn.close()
 
 
 def resolve_scenario_config(
@@ -132,20 +118,23 @@ def resolve_scenario_config(
     scenario_yaml_path: str | None,
     repo_root: Path,
     sqlite_path: str | None = None,
-) -> ScenarioConfig:
-    """Resolve scenario yaml path or builtin registry (sync; optional sqlite read)."""
-    if sqlite_path:
-        loaded = _load_scenario_from_sqlite_sync(sqlite_path, scenario_id)
-        if loaded is not None:
-            return loaded
+) -> tuple[ScenarioConfig, ScenarioResolutionSource]:
+    """yaml file (if set on case) → user_scenarios (read-only) → builtin registry."""
     if scenario_yaml_path:
         path = Path(str(scenario_yaml_path))
         if not path.is_absolute():
             path = repo_root / path
-        return load_scenario_document(path)
+        return load_scenario_document(path), "scenario_yaml"
+    if sqlite_path and Path(sqlite_path).is_file():
+        raw = _read_user_scenario_json_readonly(sqlite_path, scenario_id)
+        if raw:
+            doc = json.loads(raw)
+            if not isinstance(doc, dict):
+                raise ValueError(f"stored user scenario {scenario_id!r} is not a JSON object")
+            return scenario_from_mapping(doc), "user_scenarios"
     from senna_backend.scenarios.registry import get_scenario
 
-    return get_scenario(scenario_id)
+    return get_scenario(scenario_id), "builtin"
 
 
 def _deny_ids(extra_file: str | None, repo_root: Path) -> set[int]:
@@ -284,7 +273,7 @@ def _personas_for_case(
     *,
     sqlite_path: str | None = None,
 ) -> tuple[ScenarioConfig, list[PersonaTemplate]]:
-    cfg = resolve_scenario_config(
+    cfg, _src = resolve_scenario_config(
         str(case["scenario_id"]),
         scenario_yaml_path=case.get("scenario_yaml_path"),
         repo_root=repo_root,
@@ -391,6 +380,12 @@ def expand_matrix(
         arm = str(cell.get("run_arm", "simulation"))
         profile = str(cell.get("model_profile_id", default_profile))
         pricing = _pricing_status_for_profile(profile, settings=settings)
+        _resolved_case, scenario_src = resolve_scenario_config(
+            scenario_id,
+            scenario_yaml_path=str(yaml_path) if yaml_path else None,
+            repo_root=repo_root,
+            sqlite_path=sqlite_path,
+        )
         for rid in reps_sel:
             windows_sha = _windows_sha_for_cell(
                 case=case,
@@ -420,6 +415,7 @@ def expand_matrix(
                     tenure_draw_id=tenure_draw_id,
                     activity_windows_sha256=windows_sha,
                     pricing_status=pricing,
+                    scenario_resolution_source=scenario_src,
                 )
             )
     return out, []
@@ -436,27 +432,13 @@ def scenario_config_for_run(
     sqlite_path: str | None = None,
 ) -> ScenarioConfig:
     repo_root = repo_root or default_repo_root()
-    return resolve_scenario_config(
+    cfg, _src = resolve_scenario_config(
         run.scenario_id,
         scenario_yaml_path=run.scenario_yaml_path,
         repo_root=repo_root,
         sqlite_path=sqlite_path,
     )
-
-
-async def scenario_config_for_run_async(
-    run: MatrixRunSpec,
-    *,
-    repo_root: Path | None = None,
-    sqlite_path: str | None = None,
-) -> ScenarioConfig:
-    repo_root = repo_root or default_repo_root()
-    return await load_scenario_for_matrix_run(
-        scenario_id=run.scenario_id,
-        scenario_yaml_path=run.scenario_yaml_path,
-        repo_root=repo_root,
-        sqlite_path=sqlite_path,
-    )
+    return cfg
 
 
 def inclusion_draws_for_matrix(
@@ -472,7 +454,7 @@ def inclusion_draws_for_matrix(
         for case in (doc.get("cases") or {}).values():
             if str(case.get("scenario_id")) == scenario_id:
                 return _personas_for_case(case, repo_root, sqlite_path=sqlite_path)
-        cfg = resolve_scenario_config(
+        cfg, _src = resolve_scenario_config(
             scenario_id,
             scenario_yaml_path=None,
             repo_root=repo_root,
