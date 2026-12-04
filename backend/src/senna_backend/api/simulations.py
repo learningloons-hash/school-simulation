@@ -104,6 +104,19 @@ from senna_backend.simulation.sampling_strategy import (
     build_sampling_audit_extended,
     compute_fidelity_tiers,
 )
+from senna_backend.spend.errors import SpendGuardHalt
+from senna_backend.spend.guard import (
+    collect_pricing_keys_for_run,
+    is_run_paid,
+    resolve_study_label,
+)
+from senna_backend.spend.meter import reset_run_spend_meter, set_run_spend_meter
+from senna_backend.spend.run_hooks import (
+    after_background_run_spend,
+    apply_queue_spend_gate,
+    build_run_meter,
+    spend_guard_preflight_block,
+)
 
 logger = logging.getLogger("senna_backend.api.simulations")
 
@@ -254,8 +267,12 @@ async def run_simulation_task_guarded(
     anthropic_thinking: dict[str, str] | None = None,
     anthropic_effort: str | None = None,
     llm_request_log_path: str | None = None,
+    spend_meter: Any | None = None,
+    spend_block: dict[str, Any] | None = None,
 ) -> None:
     """Run simulation and mark run failed with reason on uncaught errors (used by API and tests)."""
+    meter_token = set_run_spend_meter(spend_meter) if spend_meter is not None else None
+    failure_reason: str | None = None
     try:
         await run_simulation_task(
             sqlite_path=sqlite_path,
@@ -319,14 +336,35 @@ async def run_simulation_task_guarded(
             anthropic_effort=anthropic_effort,
             llm_request_log_path=llm_request_log_path,
         )
-    except Exception as e:
-        logger.exception("Simulation task failed for %s", simulation_id)
+    except SpendGuardHalt as halt:
+        failure_reason = halt.message
+        logger.warning("Spend guard halt for %s: %s", simulation_id, failure_reason)
         await set_simulation_status(
             sqlite_path,
             simulation_id=simulation_id,
             status="failed",
             current_round=0,
-            failure_reason=f"{type(e).__name__}: {e}",
+            failure_reason=failure_reason,
+        )
+    except Exception as e:
+        logger.exception("Simulation task failed for %s", simulation_id)
+        failure_reason = f"{type(e).__name__}: {e}"
+        await set_simulation_status(
+            sqlite_path,
+            simulation_id=simulation_id,
+            status="failed",
+            current_round=0,
+            failure_reason=failure_reason,
+        )
+    finally:
+        if meter_token is not None:
+            reset_run_spend_meter(meter_token)
+        await after_background_run_spend(
+            sqlite_path=sqlite_path,
+            simulation_id=simulation_id,
+            meter=spend_meter,
+            spend_block=spend_block,
+            failure_reason=failure_reason,
         )
 
 
@@ -505,6 +543,32 @@ class SimulationRunRequest(BaseModel):
         le=65536,
         description="Output cap per single-author round call (baseline arm only; default 16384).",
     )
+    study_label: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Registered M5 study label (required for paid providers).",
+    )
+    spend_cap_sgd: float | None = Field(
+        default=None,
+        gt=0.0,
+        description="Optional per-request spend cap in SGD (M5).",
+    )
+    spend_override_reason: str | None = Field(
+        default=None,
+        max_length=512,
+        description="Override Q5/Q6/margin stop when SENNA_SPEND_OVERRIDE_ENABLED=1.",
+    )
+
+    @field_validator("study_label")
+    @classmethod
+    def _normalize_study_label(cls, v: str | None) -> str | None:
+        if v is None or not str(v).strip():
+            return None
+        from senna_backend.spend.guard import validate_study_label_pattern
+
+        s = str(v).strip()
+        validate_study_label_pattern(s)
+        return s
 
     @field_validator("importance_scoring_mode")
     @classmethod
@@ -649,16 +713,41 @@ def _validate_single_author_baseline(
 async def run_single_author_task_guarded(**kwargs: Any) -> None:
     sqlite_path = str(kwargs["sqlite_path"])
     simulation_id = str(kwargs["simulation_id"])
+    spend_meter = kwargs.pop("spend_meter", None)
+    spend_block = kwargs.pop("spend_block", None)
+    meter_token = set_run_spend_meter(spend_meter) if spend_meter is not None else None
+    failure_reason: str | None = None
     try:
         await run_single_author_task(**kwargs)
-    except Exception as e:
-        logger.exception("Single-author baseline task failed for %s", simulation_id)
+    except SpendGuardHalt as halt:
+        failure_reason = halt.message
+        logger.warning("Spend guard halt for %s: %s", simulation_id, failure_reason)
         await set_simulation_status(
             sqlite_path,
             simulation_id=simulation_id,
             status="failed",
             current_round=0,
-            failure_reason=f"{type(e).__name__}: {e}",
+            failure_reason=failure_reason,
+        )
+    except Exception as e:
+        logger.exception("Single-author baseline task failed for %s", simulation_id)
+        failure_reason = f"{type(e).__name__}: {e}"
+        await set_simulation_status(
+            sqlite_path,
+            simulation_id=simulation_id,
+            status="failed",
+            current_round=0,
+            failure_reason=failure_reason,
+        )
+    finally:
+        if meter_token is not None:
+            reset_run_spend_meter(meter_token)
+        await after_background_run_spend(
+            sqlite_path=sqlite_path,
+            simulation_id=simulation_id,
+            meter=spend_meter,
+            spend_block=spend_block,
+            failure_reason=failure_reason,
         )
 
 
@@ -849,7 +938,25 @@ async def build_preflight_response(settings: Settings, req: SimulationRunRequest
         active_counts_per_round=active_counts_pf,
     )
     pf_warnings = list(est.warnings) + window_warnings_pf
-    return PreflightResponse(warnings=pf_warnings, preflight=est.to_snapshot())
+    snap = est.to_snapshot()
+    paid = is_run_paid(
+        profile_resolution=profile_resolution,
+        llm_provider=llm_provider,
+        settings=settings,
+        openai_compatible_api_key=run_openai_compatible_api_key(profile_resolution),
+    )
+    pricing_keys = collect_pricing_keys_for_run(profile_resolution, llm_provider)
+    label = resolve_study_label(req.study_label)
+    snap["spend_guard"] = spend_guard_preflight_block(
+        settings=settings,
+        paid=paid,
+        study_label=label,
+        preflight_estimate_usd=float(snap.get("estimated_cost_usd") or 0.0),
+        pricing_keys=pricing_keys,
+        spend_cap_sgd=req.spend_cap_sgd,
+        spend_override_reason=req.spend_override_reason,
+    )
+    return PreflightResponse(warnings=pf_warnings, preflight=snap)
 
 
 class SimulationListItem(BaseModel):
@@ -923,6 +1030,9 @@ async def queue_simulation_run(
     experiment_step_index: int | None = None,
     experiment_run_label: str | None = None,
     run_display_name: str | None = None,
+    preassigned_simulation_id: str | None = None,
+    spend_snapshot: dict[str, Any] | None = None,
+    skip_spend_gate: bool = False,
 ) -> SimulationRunResponse:
     prompt_version = settings.prompt_version
     name = run_display_name if run_display_name else _req.scenario_id
@@ -1412,18 +1522,69 @@ async def queue_simulation_run(
             "run_label": experiment_run_label,
         }
 
-    sim_id = await create_simulation_run(
-        settings.sqlite_path,
-        name=name,
-        scenario_id=_req.scenario_id,
-        status="pending",
-        total_rounds=_req.total_rounds,
-        random_seed=_req.random_seed,
-        prompt_version=prompt_version,
-        model_used=model_used,
-        config_snapshot=config_snapshot,
-        experiment_id=experiment_id,
+    study_label_resolved = resolve_study_label(_req.study_label)
+    run_paid = is_run_paid(
+        profile_resolution=profile_resolution,
+        llm_provider=llm_provider,
+        settings=settings,
+        openai_compatible_api_key=openai_api_key_run,
     )
+    pricing_keys_run = collect_pricing_keys_for_run(profile_resolution, llm_provider)
+    spend_block: dict[str, Any] = dict(spend_snapshot or {})
+    sim_id = preassigned_simulation_id
+    if not skip_spend_gate:
+        spend_block, sim_id, study_label_resolved = apply_queue_spend_gate(
+            settings=settings,
+            paid=run_paid,
+            study_label=study_label_resolved,
+            preflight_estimate_usd=float(preflight_est.estimated_cost_usd),
+            pricing_keys=pricing_keys_run,
+            spend_cap_sgd=_req.spend_cap_sgd,
+            spend_override_reason=_req.spend_override_reason,
+            run_arm=_req.run_arm,
+            experiment_id=experiment_id,
+            preassigned_simulation_id=preassigned_simulation_id,
+        )
+    elif sim_id is None:
+        import uuid as _uuid
+
+        sim_id = _uuid.uuid4().hex
+
+    if study_label_resolved and (run_paid or study_label_resolved):
+        config_snapshot["study_label"] = study_label_resolved
+    if spend_block:
+        config_snapshot["spend"] = spend_block
+        if study_label_resolved:
+            config_snapshot["study_label"] = study_label_resolved
+
+    spend_meter = build_run_meter(
+        settings=settings,
+        simulation_id=sim_id,
+        spend_block=spend_block,
+        study_label=study_label_resolved,
+        experiment_id=experiment_id,
+        run_arm=_req.run_arm,
+    )
+
+    try:
+        await create_simulation_run(
+            settings.sqlite_path,
+            name=name,
+            scenario_id=_req.scenario_id,
+            status="pending",
+            total_rounds=_req.total_rounds,
+            random_seed=_req.random_seed,
+            prompt_version=prompt_version,
+            model_used=model_used,
+            config_snapshot=config_snapshot,
+            experiment_id=experiment_id,
+            study_label=study_label_resolved,
+            simulation_id=sim_id,
+        )
+    except Exception:
+        if spend_meter is not None:
+            spend_meter.ledger.release_reservation(sim_id, note="create_run_failed")
+        raise
 
     llm_log_path = llm_request_log_path(settings.transcript_dir, sim_id)
 
@@ -1432,6 +1593,8 @@ async def queue_simulation_run(
             run_single_author_task_guarded(
                 sqlite_path=settings.sqlite_path,
                 simulation_id=sim_id,
+                spend_meter=spend_meter,
+                spend_block=spend_block or None,
                 scenario_id=_req.scenario_id,
                 total_rounds=_req.total_rounds,
                 agent_limit=_req.agent_limit,
@@ -1477,6 +1640,8 @@ async def queue_simulation_run(
             run_simulation_task_guarded(
             sqlite_path=settings.sqlite_path,
             simulation_id=sim_id,
+            spend_meter=spend_meter,
+            spend_block=spend_block or None,
             scenario_id=_req.scenario_id,
             total_rounds=_req.total_rounds,
             agent_limit=_req.agent_limit,

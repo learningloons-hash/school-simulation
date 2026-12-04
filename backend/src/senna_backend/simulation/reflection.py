@@ -12,6 +12,7 @@ from senna_backend.llm.reflection_parse import ReflectionSource, resolve_reflect
 from senna_backend.llm.reflection_prompts import REFLECTION_PROMPT_VERSION, build_reflection_prompt
 from senna_backend.llm.anthropic_request import RunLLMExtras
 from senna_backend.llm.router import llm_complete
+from senna_backend.spend.errors import SpendGuardHalt
 from senna_backend.llm.routing_policies import resolve_effective_provider
 
 logger = logging.getLogger(__name__)
@@ -202,6 +203,8 @@ async def synthesize_reflection(
             in_acc += completion.input_tokens
         if completion.output_tokens is not None:
             out_acc += completion.output_tokens
+    except SpendGuardHalt:
+        raise
     except Exception as exc:
         logger.warning("reflection LLM failed round=%s agent=%s: %s", round_number, agent_name, exc)
         raw = ""

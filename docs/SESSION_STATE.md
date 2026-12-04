@@ -14,8 +14,9 @@ Update it at the end of each iteration gate.
 - **Public repo handoffs:** Architect PASS on study gitignore **`f647caa`**; validity harness dry-run guard **`dfc0bb1`**; persona-rich fixtures **`e242142`**; CIEPSS dissociation narrative **`d2110e1`**.
 - **M-RENAME (package/build):** CLOSED on `main` @ `9739f09` — Python package `senna_backend`, dist `senna-backend`; [`HANDOFF_SENNA_M_RENAME.md`](handoffs/HANDOFF_SENNA_M_RENAME.md).
 - **M-ROSTER (join/leave):** builder pass on branch `m-roster-join-leave` — per-actor activity windows, handover/absence prompts, export `active_agents_per_round.csv`; [`HANDOFF_SENNA_M_ROSTER.md`](handoffs/HANDOFF_SENNA_M_ROSTER.md).
-- **M-BASELINE (in flight):** branch `m-baseline-single-author` — Part A peer-window cut + Part B single-author runner; [`HANDOFF_SENNA_M_BASELINE.md`](handoffs/HANDOFF_SENNA_M_BASELINE.md).
-- Last update date: **2026-11-30** (M-BASELINE builder pass).
+- **M-BASELINE:** merged (`main` @ `a9bb4e2`, PR #22).
+- **M5 (in flight):** branch `m5-spend-guard` — spend guard; [`HANDOFF_SENNA_M5.md`](handoffs/HANDOFF_SENNA_M5.md).
+- Last update date: **2026-12-04** (M5 builder pass).
 - Last verified: adoption_momentum round-1 null slice + validity harness tests (see Gate Evidence).
 
 ## Environment and Access

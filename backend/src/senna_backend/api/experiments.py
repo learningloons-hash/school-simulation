@@ -24,9 +24,20 @@ from senna_backend.api.simulations import (
     SIMULATION_MODE_VALUES,
     RemainderConfigParams,
     SimulationRunRequest,
+    build_preflight_response,
     queue_simulation_run,
     wait_for_simulation_terminal,
 )
+from senna_backend.llm.model_profiles import resolve_run_llm_provider, resolve_run_profiles, run_openai_compatible_api_key
+from senna_backend.spend.errors import SpendGuardRefused
+from senna_backend.spend.guard import (
+    collect_pricing_keys_for_run,
+    evaluate_spend_guard,
+    gate_batch_or_refuse,
+    is_run_paid,
+    resolve_study_label,
+)
+from senna_backend.spend.run_hooks import http_exception_for_refusal
 from senna_backend.config import Settings, get_settings
 from senna_backend.db.repo import (
     create_experiment,
@@ -112,7 +123,21 @@ class ExperimentCreateRequest(BaseModel):
         default="simulation",
         description="simulation | single_author_baseline — passed to each queued child run (M-BASELINE).",
     )
+    study_label: str | None = Field(default=None, max_length=64)
+    spend_cap_sgd: float | None = Field(default=None, gt=0.0)
+    spend_override_reason: str | None = Field(default=None, max_length=512)
     runs: list[ExperimentRunStep] = Field(..., min_length=1, max_length=16)
+
+    @field_validator("study_label")
+    @classmethod
+    def _norm_study_label(cls, v: str | None) -> str | None:
+        if v is None or not str(v).strip():
+            return None
+        from senna_backend.spend.guard import validate_study_label_pattern
+
+        s = str(v).strip()
+        validate_study_label_pattern(s)
+        return s
 
     @field_validator("population_sample_mode")
     @classmethod
@@ -288,6 +313,15 @@ async def _experiment_detail_payload(settings: Settings, experiment_id: str) -> 
         sum(float((e or {}).get("estimated_cost_usd") or 0.0) for e in econ_by_series.values()),
         6,
     )
+    total_ledger_actual = 0.0
+    for r in runs_out:
+        sid = str(r.get("simulation_id") or "")
+        cfg_row = await get_simulation_status_and_config_snapshot(settings.sqlite_path, simulation_id=sid)
+        cfg = (cfg_row or {}).get("config_snapshot") if cfg_row else None
+        if isinstance(cfg, dict):
+            spend = cfg.get("spend") or {}
+            total_ledger_actual += float(spend.get("actual_usd") or 0.0)
+    total_ledger_actual = round(total_ledger_actual, 6)
 
     return {
         "experiment": row,
@@ -295,6 +329,8 @@ async def _experiment_detail_payload(settings: Settings, experiment_id: str) -> 
         "comparison": comparison,
         "export_version": EXPORT_VERSION,
         "total_estimated_cost_usd": total_estimated,
+        "study_label": row.get("study_label"),
+        "total_ledger_actual_usd": total_ledger_actual,
     }
 
 
@@ -307,7 +343,97 @@ async def list_experiments_endpoint(limit: int = Query(default=50, ge=1, le=200)
 @router.post("", response_model=ExperimentCreateResponse)
 async def create_experiment_endpoint(body: ExperimentCreateRequest) -> ExperimentCreateResponse:
     """Queue all child runs sequentially in-process; see module docstring for timeout / proxy caveats."""
+    import uuid as _uuid
+
     settings = get_settings()
+    label = resolve_study_label(body.study_label)
+    batch_specs: list[dict[str, Any]] = []
+    child_spend_snaps: dict[str, dict[str, Any]] = {}
+    pre_ids = [_uuid.uuid4().hex for _ in body.runs]
+    try:
+        for i, step in enumerate(body.runs):
+            req = _merge_to_simulation_request(body, step)
+            pf = await build_preflight_response(settings, req)
+            llm_provider = resolve_run_llm_provider(
+                request_llm_provider=req.llm_provider,
+                model_profile_id=req.model_profile_id,
+                settings=settings,
+            )
+            profile_resolution = resolve_run_profiles(
+                model_profile_id=req.model_profile_id,
+                llm_provider=llm_provider,
+                settings=settings,
+            )
+            paid = is_run_paid(
+                profile_resolution=profile_resolution,
+                llm_provider=llm_provider,
+                settings=settings,
+                openai_compatible_api_key=run_openai_compatible_api_key(profile_resolution),
+            )
+            pricing_keys = collect_pricing_keys_for_run(profile_resolution, llm_provider)
+            est = float(pf.preflight.get("estimated_cost_usd") or 0.0)
+            batch_specs.append(
+                {
+                    "paid": paid,
+                    "study_label": label,
+                    "preflight_estimate_usd": est,
+                    "pricing_keys": pricing_keys,
+                    "spend_cap_sgd": body.spend_cap_sgd,
+                    "run_arm": req.run_arm,
+                    "experiment_id": None,
+                    "simulation_id": pre_ids[i],
+                }
+            )
+        batch_verdict, _reserved_ids = gate_batch_or_refuse(
+            run_specs=batch_specs,
+            spend_override_reason=body.spend_override_reason,
+            settings=settings,
+        )
+        reserve_event_ids = batch_verdict.get("reserve_event_ids") or {}
+        batch_fx = batch_verdict.get("fx_sgd_per_usd")
+        for i, step in enumerate(body.runs):
+            req = _merge_to_simulation_request(body, step)
+            llm_provider = resolve_run_llm_provider(
+                request_llm_provider=req.llm_provider,
+                model_profile_id=req.model_profile_id,
+                settings=settings,
+            )
+            profile_resolution = resolve_run_profiles(
+                model_profile_id=req.model_profile_id,
+                llm_provider=llm_provider,
+                settings=settings,
+            )
+            pf = await build_preflight_response(settings, req)
+            est = float(pf.preflight.get("estimated_cost_usd") or 0.0)
+            pricing_keys = collect_pricing_keys_for_run(profile_resolution, llm_provider)
+            _pre, _bypass, run_payload = evaluate_spend_guard(
+                paid=batch_specs[i]["paid"],
+                study_label=label,
+                preflight_estimate_usd=est,
+                pricing_keys=pricing_keys,
+                spend_cap_sgd=body.spend_cap_sgd,
+                spend_override_reason=body.spend_override_reason,
+                run_arm=req.run_arm,
+                experiment_id=None,
+                settings=settings,
+            )
+            snap = {
+                "study_label": label,
+                "preflight_estimate_usd": est,
+                "run_overrun_margin": run_payload.get("run_overrun_margin"),
+                "reserved_usd": run_payload.get("reserved_usd"),
+                "hard_stop_usd": run_payload.get("hard_stop_usd"),
+                "price_keys": pricing_keys,
+                "price_map_date": run_payload.get("price_map_date"),
+                "fx_sgd_per_usd": batch_fx,
+                "batch_id": None,
+                "override": None,
+                "ledger_event_ids": {"reserve": reserve_event_ids.get(pre_ids[i], "")},
+            }
+            child_spend_snaps[pre_ids[i]] = snap
+    except SpendGuardRefused as exc:
+        raise http_exception_for_refusal(exc) from exc
+
     exp_id = await create_experiment(
         settings.sqlite_path,
         name=body.name,
@@ -315,6 +441,7 @@ async def create_experiment_endpoint(body: ExperimentCreateRequest) -> Experimen
         base_random_seed=body.random_seed,
         base_total_rounds=body.total_rounds,
         status="pending",
+        study_label=label,
     )
     simulation_ids: list[str] = []
 
@@ -325,6 +452,9 @@ async def create_experiment_endpoint(body: ExperimentCreateRequest) -> Experimen
             _ = _series_key(step, i, used_keys)
             req = _merge_to_simulation_request(body, step)
             disp = f"{body.name} · {i + 1} · {step.sampling_strategy}"
+            snap = child_spend_snaps.get(pre_ids[i], {})
+            if snap.get("batch_id") is None:
+                snap = {**snap, "batch_id": exp_id}
             resp = await queue_simulation_run(
                 settings,
                 req,
@@ -332,6 +462,9 @@ async def create_experiment_endpoint(body: ExperimentCreateRequest) -> Experimen
                 experiment_step_index=i,
                 experiment_run_label=step.label,
                 run_display_name=disp,
+                preassigned_simulation_id=pre_ids[i],
+                spend_snapshot=snap,
+                skip_spend_gate=True,
             )
             simulation_ids.append(resp.id)
             await insert_experiment_run_link(

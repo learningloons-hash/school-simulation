@@ -4,7 +4,7 @@
 
 - Branch: `m-baseline-single-author`
 - PR: https://github.com/learningloons-hash/school-simulation/pull/22
-- Head SHA: `061be6c`
+- Head SHA: `a9bb4e2` (M-BASELINE squash merge); preflight table below recomputed at this commit (unchanged vs pass 4 table).
 
 ## Part A
 

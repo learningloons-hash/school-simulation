@@ -12,6 +12,7 @@ from senna_backend.api.scenario_catalog import router as scenario_catalog_router
 from senna_backend.api.scenarios_generate import router as scenarios_generate_router
 from senna_backend.api.experiments import router as experiments_router
 from senna_backend.api.simulations import router as simulations_router
+from senna_backend.api.spend import router as spend_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -55,6 +56,7 @@ def create_app() -> FastAPI:
     app.include_router(scenario_catalog_router)
     app.include_router(scenarios_generate_router)
     app.include_router(capabilities_router)
+    app.include_router(spend_router)
 
     @app.get("/health")
     async def health() -> dict:

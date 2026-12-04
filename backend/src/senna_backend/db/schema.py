@@ -333,6 +333,11 @@ async def init_db(sqlite_path: str) -> None:
         await _ensure_column(db, "agent_state_snapshots", "spoke_this_round", "INTEGER")
         await _ensure_column(db, "agent_state_snapshots", "attribute_sections_json", "TEXT")
         await _ensure_column(db, "simulation_runs", "experiment_id", "TEXT")
+        await _ensure_column(db, "simulation_runs", "study_label", "TEXT")
+        await _ensure_column(db, "experiments", "study_label", "TEXT")
+        await db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_simulation_runs_study_label ON simulation_runs(study_label);"
+        )
         await _ensure_column(db, "global_state_snapshots", "convergence_delta", "REAL")
         await _ensure_column(db, "simulation_runs", "converged_at_round", "INTEGER")
         await _ensure_column(db, "simulation_runs", "total_input_tokens", "INTEGER")

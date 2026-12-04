@@ -160,7 +160,7 @@ def resolve_run_llm_provider(
         return request_llm_provider.strip().lower()
     profile_id = (model_profile_id or "").strip()
     if profile_id:
-        profile = get_builtin_profile(profile_id, settings)
+        profile = get_selectable_profile(profile_id, settings)
         if profile is not None:
             if profile.provider_type == "openai_compatible":
                 return "lmstudio"

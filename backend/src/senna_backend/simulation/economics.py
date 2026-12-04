@@ -32,6 +32,7 @@ PROVIDER_PRICE_MAP: dict[str, dict[str, float | str]] = {
         "cache_write_1h_per_mtok": 4.00,
         "price_map_date": SONNET_55_PRICE_MAP_DATE,
         "source": "Anthropic pricing, fetched 2026-11-12",
+        "verified": True,
     },
     "anthropic_sonnet": {"input_per_mtok": 3.00, "output_per_mtok": 15.00},
     "anthropic_opus_4": {"input_per_mtok": 15.00, "output_per_mtok": 75.00},
