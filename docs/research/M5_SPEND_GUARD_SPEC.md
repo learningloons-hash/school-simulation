@@ -21,6 +21,7 @@ See implemented names in `backend/src/senna_backend/spend/` and `SimulationRunRe
 |----|--------|
 | D2 | S$1,400 effective cap; S$2,100 absolute |
 | D3 | `run_overrun_margin` default 1.00 |
+| D3a | Per-run reserve / hard stop = **max**(estimate × (1 + margin), estimate + one worst-case call); worst-case call uses max output tokens at the costliest call site and conservative input bound (§7.2); applies to single-run and batch gating |
 | D4 | Override env-gated; bypasses Q5, Q6, margin stop only |
 | D6 | Ad-hoc paid without run → `SENNA_SPEND_ADHOC_LABEL` |
 | D7 | Only `anthropic_sonnet_5_5` price row `verified` |
@@ -30,8 +31,4 @@ See implemented names in `backend/src/senna_backend/spend/` and `SimulationRunRe
 
 ## Gates (summary)
 
-Q0 ledger + FX; Q1 label; Q2 verified prices + estimate; Q3 effective cap; Q4 absolute ceiling; Q5 per-request cap; Q6 label cap. Reserve `ceil_micro(estimate × (1 + margin))`. Batch gate before experiment row.
-
-## Implementation note (builder)
-
-Full enforcement when ledger file exists and is initialised; otherwise queue/meter behaviour matches pre-M5 (compatibility until Roach ledger is deployed). Documented in [`senna-m5-closeout.md`](../iterations/senna-m5-closeout.md).
+Q0 ledger + FX; Q1 label; Q2 verified prices + estimate; Q3 effective cap; Q4 absolute ceiling; Q5 per-request cap (batch sum for multi-child); Q6 label cap. Reserve per **D3a** (micro-USD, rounded up). Batch gate before experiment row. Paid runs **fail closed** when the ledger is missing or not initialised (`ledger_unavailable`).

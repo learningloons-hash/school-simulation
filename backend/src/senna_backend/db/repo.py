@@ -1980,7 +1980,8 @@ async def get_experiment_row(sqlite_path: str, *, experiment_id: str) -> dict[st
     async with aiosqlite.connect(sqlite_path) as db:
         cur = await db.execute(
             """
-            SELECT id, name, scenario_id, base_random_seed, base_total_rounds, status, created_at, completed_at
+            SELECT id, name, scenario_id, base_random_seed, base_total_rounds, status, created_at, completed_at,
+                   study_label
             FROM experiments WHERE id = ?;
             """,
             (experiment_id,),
@@ -1997,6 +1998,7 @@ async def get_experiment_row(sqlite_path: str, *, experiment_id: str) -> dict[st
         "status": row[5],
         "created_at": row[6],
         "completed_at": row[7],
+        "study_label": row[8],
     }
 
 

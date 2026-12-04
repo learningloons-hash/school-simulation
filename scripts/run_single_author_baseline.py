@@ -19,6 +19,16 @@ from senna_backend.api.simulations import (
     resolve_run_llm_provider,
     wait_for_simulation_terminal,
 )
+from senna_backend.llm.model_profiles import run_openai_compatible_api_key
+from senna_backend.spend.errors import SpendGuardRefused
+from senna_backend.spend.guard import (
+    collect_pricing_keys_for_run,
+    evaluate_spend_guard,
+    gate_batch_or_refuse,
+    is_run_paid,
+    resolve_study_label,
+)
+from senna_backend.spend.run_hooks import spend_guard_preflight_block
 from senna_backend.config import Settings, get_settings
 from senna_backend.db import schema as schema_mod
 from senna_backend.db.repo import create_simulation_run
@@ -309,6 +319,36 @@ async def _main_async(args: argparse.Namespace) -> int:
     if args.dry_run:
         req = _simulation_run_request(args, seed=_seed_list(args)[0])
         pf = await _preflight_for_cli(settings, req, args)
+        llm_provider = resolve_run_llm_provider(
+            request_llm_provider=req.llm_provider,
+            model_profile_id=req.model_profile_id,
+            settings=settings,
+        )
+        profile_resolution = resolve_run_profiles(
+            model_profile_id=req.model_profile_id,
+            llm_provider=llm_provider,
+            settings=settings,
+        )
+        paid = is_run_paid(
+            profile_resolution=profile_resolution,
+            llm_provider=llm_provider,
+            settings=settings,
+            openai_compatible_api_key=run_openai_compatible_api_key(profile_resolution),
+        )
+        pricing_keys = collect_pricing_keys_for_run(profile_resolution, llm_provider)
+        label = resolve_study_label(req.study_label)
+        pf = {
+            **pf,
+            "spend_guard": spend_guard_preflight_block(
+                settings=settings,
+                paid=paid,
+                study_label=label,
+                preflight_estimate_usd=float(pf.get("estimated_cost_usd") or 0.0),
+                pricing_keys=pricing_keys,
+                spend_cap_sgd=req.spend_cap_sgd,
+                spend_override_reason=None,
+            ),
+        }
         print("=== preflight ===", flush=True)
         import json
 
@@ -346,22 +386,94 @@ async def _main_async(args: argparse.Namespace) -> int:
         )
         return 2
 
-    exit_code = 0
-    for seed in _seed_list(args):
+    import json
+    import uuid as _uuid
+
+    seeds = _seed_list(args)
+    study_label = resolve_study_label(args.study_label)
+    batch_specs: list[dict] = []
+    pre_ids = [_uuid.uuid4().hex for _ in seeds]
+    child_snaps: dict[str, dict] = {}
+    for seed, sim_id in zip(seeds, pre_ids):
         req = _simulation_run_request(args, seed=seed)
         pf = await _preflight_for_cli(settings, req, args)
-        print("=== preflight ===", flush=True)
-        import json
+        est = float(pf.get("estimated_cost_usd") or 0.0)
+        batch_specs.append(
+            {
+                "paid": not is_free_local,
+                "study_label": study_label,
+                "preflight_estimate_usd": est,
+                "pricing_keys": collect_pricing_keys_for_run(profile_resolution, resolved_provider),
+                "spend_cap_sgd": args.spend_cap_sgd,
+                "run_arm": req.run_arm,
+                "experiment_id": None,
+                "simulation_id": sim_id,
+                "_req": req,
+                "_pf": pf,
+            }
+        )
 
+    if not is_free_local and len(seeds) > 1:
+        try:
+            batch_verdict, _ = gate_batch_or_refuse(
+                run_specs=[{k: v for k, v in s.items() if not k.startswith("_")} for s in batch_specs],
+                spend_override_reason=None,
+                settings=settings,
+            )
+            reserve_ids = batch_verdict.get("reserve_event_ids") or {}
+            batch_fx = batch_verdict.get("fx_sgd_per_usd")
+            for spec in batch_specs:
+                sid = str(spec["simulation_id"])
+                _pre, _bypass, run_payload = evaluate_spend_guard(
+                    paid=True,
+                    study_label=study_label,
+                    preflight_estimate_usd=float(spec["preflight_estimate_usd"]),
+                    pricing_keys=list(spec["pricing_keys"]),
+                    spend_cap_sgd=spec.get("spend_cap_sgd"),
+                    spend_override_reason=None,
+                    run_arm=str(spec.get("run_arm") or "single_author_baseline"),
+                    experiment_id=None,
+                    settings=settings,
+                )
+                child_snaps[sid] = {
+                    "study_label": study_label,
+                    "preflight_estimate_usd": spec["preflight_estimate_usd"],
+                    "run_overrun_margin": run_payload.get("run_overrun_margin"),
+                    "reserved_usd": run_payload.get("reserved_usd"),
+                    "hard_stop_usd": run_payload.get("hard_stop_usd"),
+                    "price_keys": list(spec["pricing_keys"]),
+                    "price_map_date": run_payload.get("price_map_date"),
+                    "fx_sgd_per_usd": batch_fx,
+                    "ledger_event_ids": {"reserve": reserve_ids.get(sid, "")},
+                }
+        except SpendGuardRefused as exc:
+            detail = {
+                "code": exc.code,
+                "reasons": [{"code": r.code, "message": r.message} for r in exc.reasons],
+                "verdict": exc.verdict,
+            }
+            print(json.dumps(detail, indent=2), file=sys.stderr)
+            return 3
+
+    exit_code = 0
+    for spec in batch_specs:
+        req = spec["_req"]
+        pf = spec["_pf"]
+        sim_id = str(spec["simulation_id"])
+        print("=== preflight ===", flush=True)
         print(json.dumps({"warnings": [], "preflight": pf}, indent=2), flush=True)
         try:
-            resp = await queue_simulation_run(settings, req)
+            resp = await queue_simulation_run(
+                settings,
+                req,
+                preassigned_simulation_id=sim_id,
+                spend_snapshot=child_snaps.get(sim_id),
+                skip_spend_gate=(not is_free_local and len(seeds) > 1),
+            )
         except Exception as exc:
             from fastapi import HTTPException
 
             if isinstance(exc, HTTPException) and exc.status_code == 409:
-                import json
-
                 print(json.dumps(exc.detail, indent=2), file=sys.stderr)
                 return 3
             raise

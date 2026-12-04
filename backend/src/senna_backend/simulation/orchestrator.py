@@ -1669,6 +1669,8 @@ async def run_simulation_task(
         round_conflict_events = 0
         failed_turns = 0
         for i, result in enumerate(results):
+            if isinstance(result, SpendGuardHalt):
+                raise result
             if isinstance(result, BaseException):
                 ti, ag = turn_assignments[i]
                 logger.error(

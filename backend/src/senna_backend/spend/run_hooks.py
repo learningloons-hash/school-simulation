@@ -11,7 +11,7 @@ from senna_backend.config import Settings
 from senna_backend.db.repo import get_simulation_economics_summary, merge_simulation_config_snapshot
 from senna_backend.spend.errors import SpendGuardHalt, SpendGuardRefused
 from senna_backend.spend.meter import reset_run_spend_meter, set_run_spend_meter
-from senna_backend.spend.guard import gate_single_run_or_refuse, spend_guard_active, spend_guard_dry_run_verdict
+from senna_backend.spend.guard import gate_single_run_or_refuse, spend_guard_dry_run_verdict
 from senna_backend.spend.ledger import SpendLedger, default_ledger_path, usd_to_micro
 from senna_backend.spend.meter import RunSpendMeter, finalize_run_spend_snapshot
 
@@ -37,15 +37,6 @@ def spend_guard_preflight_block(
     spend_cap_sgd: float | None,
     spend_override_reason: str | None,
 ) -> dict[str, Any]:
-    if not spend_guard_active(settings):
-        return {
-            "verdict": "inactive",
-            "reasons": [],
-            "request_reserve_usd": 0.0,
-            "remaining_usd_before": None,
-            "remaining_usd_after": None,
-            "note": "ledger not present; guard not enforced",
-        }
     return spend_guard_dry_run_verdict(
         paid=paid,
         study_label=study_label,
@@ -71,10 +62,6 @@ def apply_queue_spend_gate(
     preassigned_simulation_id: str | None = None,
 ) -> tuple[dict[str, Any], str, str | None]:
     """Returns (spend_snapshot_partial, simulation_id, resolved_study_label)."""
-    if not spend_guard_active(settings):
-        import uuid
-
-        return {}, preassigned_simulation_id or uuid.uuid4().hex, study_label
     try:
         spend_block, sim_id = gate_single_run_or_refuse(
             paid=paid,

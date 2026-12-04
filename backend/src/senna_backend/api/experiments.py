@@ -313,6 +313,15 @@ async def _experiment_detail_payload(settings: Settings, experiment_id: str) -> 
         sum(float((e or {}).get("estimated_cost_usd") or 0.0) for e in econ_by_series.values()),
         6,
     )
+    total_ledger_actual = 0.0
+    for r in runs_out:
+        sid = str(r.get("simulation_id") or "")
+        cfg_row = await get_simulation_status_and_config_snapshot(settings.sqlite_path, simulation_id=sid)
+        cfg = (cfg_row or {}).get("config_snapshot") if cfg_row else None
+        if isinstance(cfg, dict):
+            spend = cfg.get("spend") or {}
+            total_ledger_actual += float(spend.get("actual_usd") or 0.0)
+    total_ledger_actual = round(total_ledger_actual, 6)
 
     return {
         "experiment": row,
@@ -320,6 +329,8 @@ async def _experiment_detail_payload(settings: Settings, experiment_id: str) -> 
         "comparison": comparison,
         "export_version": EXPORT_VERSION,
         "total_estimated_cost_usd": total_estimated,
+        "study_label": row.get("study_label"),
+        "total_ledger_actual_usd": total_ledger_actual,
     }
 
 

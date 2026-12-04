@@ -201,6 +201,8 @@ class SpendLedger:
             conn.close()
 
     def label_registered(self, label: str) -> bool:
+        if not self.file_exists_initialized():
+            return False
         conn = sqlite3.connect(self.path)
         try:
             cur = conn.execute("SELECT 1 FROM spend_labels WHERE label = ?;", (label,))
@@ -209,6 +211,8 @@ class SpendLedger:
             conn.close()
 
     def get_label_cap_sgd(self, label: str) -> float | None:
+        if not self.file_exists_initialized():
+            return None
         conn = sqlite3.connect(self.path)
         try:
             cur = conn.execute("SELECT label_cap_sgd FROM spend_labels WHERE label = ?;", (label,))
@@ -268,6 +272,16 @@ class SpendLedger:
                 """
             )
             spent_micro = int(cur.fetchone()[0])
+            adjust_counted_micro = 0
+            adjust_uncounted_micro = 0
+            cur_adj = conn.execute(
+                "SELECT usd_micro, counts_against_ceiling FROM spend_events WHERE kind = 'adjust';"
+            )
+            for adj_micro, counts in cur_adj.fetchall():
+                if int(counts) == 1:
+                    adjust_counted_micro += int(adj_micro)
+                else:
+                    adjust_uncounted_micro += int(adj_micro)
             open_map = self._open_reservations(conn)
             open_micro = sum(open_map.values())
             remaining_micro = cap_usd_micro - spent_micro - open_micro
@@ -309,6 +323,8 @@ class SpendLedger:
                 "open_usd_micro": open_micro,
                 "remaining_usd": micro_to_usd(remaining_micro),
                 "remaining_usd_micro": remaining_micro,
+                "adjust_counted_usd": micro_to_usd(adjust_counted_micro),
+                "adjust_uncounted_usd": micro_to_usd(adjust_uncounted_micro),
                 "label_totals": {
                     k: {
                         "spent_usd": micro_to_usd(v["spent"]),
@@ -459,43 +475,55 @@ class SpendLedger:
                     }
                 )
 
+            batch_cap_sgd = runs[0].get("spend_cap_sgd") if runs else None
+            if batch_cap_sgd is not None and "batch_cap_exceeded" not in bypass_codes:
+                cap_micro = floor_micro_usd_from_sgd(float(batch_cap_sgd), fx)
+                reserve_to_check = request_reserve if len(runs) > 1 else int(runs[0]["reserve_usd_micro"])
+                if reserve_to_check > cap_micro:
+                    reasons.append(
+                        {
+                            "code": "batch_cap_exceeded",
+                            "message": (
+                                f"Per-request cap S${float(batch_cap_sgd):.2f} is below "
+                                f"reserve {micro_to_usd(int(reserve_to_check)):.6f} USD."
+                            ),
+                        }
+                    )
+
+            label_batch_add: dict[str, int] = {}
             for run in runs:
-                cap_sgd = run.get("spend_cap_sgd")
-                if cap_sgd is not None and "batch_cap_exceeded" not in bypass_codes:
-                    cap_micro = floor_micro_usd_from_sgd(float(cap_sgd), fx)
-                    if int(run["reserve_usd_micro"]) > cap_micro:
+                lbl = run.get("study_label")
+                if lbl:
+                    label_batch_add[str(lbl)] = label_batch_add.get(str(lbl), 0) + int(
+                        run["reserve_usd_micro"]
+                    )
+            if "label_cap_exceeded" not in bypass_codes:
+                for lbl, batch_add in label_batch_add.items():
+                    label_cap = self.get_label_cap_sgd(lbl)
+                    if label_cap is None:
+                        continue
+                    label_cap_micro = floor_micro_usd_from_sgd(label_cap, fx)
+                    label_spent = 0
+                    label_open = 0
+                    for lname, vals in totals.get("label_totals", {}).items():
+                        if lname == lbl:
+                            label_spent = usd_to_micro(float(vals["spent_usd"]))
+                            label_open = usd_to_micro(float(vals["open_usd"]))
+                    if label_spent + label_open + batch_add > label_cap_micro:
                         reasons.append(
                             {
-                                "code": "batch_cap_exceeded",
-                                "message": (
-                                    f"Per-request cap S${float(cap_sgd):.2f} is below "
-                                    f"reserve {micro_to_usd(int(run['reserve_usd_micro'])):.6f} USD."
-                                ),
+                                "code": "label_cap_exceeded",
+                                "message": f"Label {lbl!r} cap would be exceeded.",
                             }
                         )
-                lbl = run.get("study_label")
-                if lbl and "label_cap_exceeded" not in bypass_codes:
-                    label_cap = self.get_label_cap_sgd(str(lbl))
-                    if label_cap is not None:
-                        label_cap_micro = floor_micro_usd_from_sgd(label_cap, fx)
-                        label_spent = 0
-                        label_open = 0
-                        for lname, vals in totals.get("label_totals", {}).items():
-                            if lname == lbl:
-                                label_spent = usd_to_micro(float(vals["spent_usd"]))
-                                label_open = usd_to_micro(float(vals["open_usd"]))
-                        if label_spent + label_open + int(run["reserve_usd_micro"]) > label_cap_micro:
-                            reasons.append(
-                                {
-                                    "code": "label_cap_exceeded",
-                                    "message": f"Label {lbl!r} cap would be exceeded.",
-                                }
-                            )
 
             # Gate reasons from caller (Q1/Q2/Q10/Q14) merged before this call
-            extra_reasons = runs[0].get("_precheck_reasons") if runs else None
-            if extra_reasons:
-                reasons.extend(extra_reasons)
+            seen_reason_codes = {r["code"] for r in reasons}
+            for run in runs:
+                for er in run.get("_precheck_reasons") or []:
+                    if er["code"] not in seen_reason_codes:
+                        seen_reason_codes.add(er["code"])
+                        reasons.append(er)
 
             if reasons:
                 refusal_codes = ",".join(r["code"] for r in reasons)

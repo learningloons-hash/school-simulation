@@ -160,6 +160,73 @@ def adhoc_paid_allowed() -> str | None:
     return os.environ.get("SENNA_SPEND_ADHOC_LABEL", "").strip() or None
 
 
+class AdhocSpendMeter:
+    """Meter paid ad-hoc LLM calls under ``SENNA_SPEND_ADHOC_LABEL`` (no mid-call hard stop)."""
+
+    def __init__(
+        self,
+        *,
+        ledger: SpendLedger,
+        study_label: str,
+        fx_sgd_per_usd: float,
+    ) -> None:
+        self.ledger = ledger
+        self.study_label = study_label
+        self.fx_sgd_per_usd = fx_sgd_per_usd
+
+    async def before_call(self, **_kwargs: Any) -> None:
+        return
+
+    async def after_call(
+        self,
+        *,
+        system_text: str,
+        user_text: str,
+        wire_max_tokens: int,
+        pricing_key: str,
+        model_id: str,
+        provider: str,
+        call_site: str,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        worst_micro: int,
+    ) -> None:
+        flags: str | None = None
+        if input_tokens is None or output_tokens is None:
+            cost_micro = worst_micro
+            flags = "usage_missing"
+        else:
+            cost_usd = estimate_cost_usd(
+                input_tokens=int(input_tokens),
+                output_tokens=int(output_tokens),
+                provider_key=pricing_key,
+            )
+            cost_micro = usd_to_micro(cost_usd)
+
+        import sqlite3
+
+        conn = sqlite3.connect(self.ledger.path)
+        try:
+            self.ledger.append_event(
+                conn,
+                kind="actual",
+                study_label=self.study_label,
+                provider=provider,
+                pricing_key=pricing_key,
+                model_id=model_id,
+                call_site=call_site,
+                price_map_date=price_map_date_for_key(pricing_key),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                usd_micro=cost_micro,
+                fx_used=self.fx_sgd_per_usd,
+                flags=flags,
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
 def refuse_adhoc_paid_call() -> None:
     from senna_backend.spend.errors import SpendGuardRefused, SpendReason
 

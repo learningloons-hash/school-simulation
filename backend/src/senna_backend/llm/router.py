@@ -1,4 +1,5 @@
 import logging
+import os
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -86,13 +87,25 @@ def _paid_call(
     return bool(openai_compatible_api_key.strip())
 
 
-def _resolve_pricing_key(provider: LLMProvider, *, anthropic_model: str, paid: bool) -> str:
+def _resolve_pricing_key(
+    provider: LLMProvider,
+    *,
+    anthropic_model: str,
+    paid: bool,
+    lmstudio_base_url: str = "",
+    openai_compatible_api_key: str = "",
+) -> str:
     if not paid:
         return "lmstudio"
     if provider == "anthropic":
         from senna_backend.llm.model_profiles import resolve_anthropic_pricing_key
 
         return resolve_anthropic_pricing_key(anthropic_model)
+    base = (lmstudio_base_url or "").lower()
+    if "openrouter" in base:
+        return "openrouter"
+    if openai_compatible_api_key.strip():
+        return "openai"
     return "openai"
 
 
@@ -161,25 +174,67 @@ async def llm_complete(
         anthropic_api_key=anthropic_api_key,
         openai_compatible_api_key=openai_compatible_api_key,
     )
+    from senna_backend.spend.errors import SpendGuardRefused, SpendReason
+    from senna_backend.spend.ledger import SpendLedger, default_ledger_path
     from senna_backend.spend.meter import (
+        AdhocSpendMeter,
         adhoc_paid_allowed,
         current_run_spend_meter,
         refuse_adhoc_paid_call,
     )
 
-    from senna_backend.spend.guard import spend_guard_active
-
     meter = current_run_spend_meter()
-    if (
-        paid
-        and spend_guard_active(settings)
-        and meter is None
-        and not adhoc_paid_allowed()
-    ):
-        refuse_adhoc_paid_call()
+    adhoc_meter: AdhocSpendMeter | None = None
+    if paid and meter is None:
+        ledger = SpendLedger(default_ledger_path(settings))
+        guard_enforced = ledger.file_exists_initialized() or bool(
+            os.environ.get("SENNA_SPEND_LEDGER_PATH", "").strip()
+        )
+        adhoc_label = adhoc_paid_allowed()
+        if guard_enforced and not adhoc_label:
+            refuse_adhoc_paid_call()
+        if not guard_enforced:
+            adhoc_label = None
+        if adhoc_label:
+            adhoc_reasons: list[SpendReason] = []
+            if not ledger.file_exists_initialized():
+                adhoc_reasons.append(
+                    SpendReason("ledger_unavailable", "Spend ledger is missing or not initialised.")
+                )
+            elif not ledger.label_registered(adhoc_label):
+                adhoc_reasons.append(
+                    SpendReason(
+                        "study_label_unregistered",
+                        f"Study label {adhoc_label!r} is not registered on the ledger.",
+                    )
+                )
+            else:
+                budget = ledger.latest_budget()
+                if budget is None or budget.fx_sgd_per_usd is None:
+                    adhoc_reasons.append(
+                        SpendReason("fx_not_pinned", "FX rate is not pinned on the spend ledger.")
+                    )
+            if adhoc_reasons:
+                raise SpendGuardRefused.from_verdict({"allowed": False}, adhoc_reasons)
+            budget = ledger.latest_budget()
+            assert budget is not None and budget.fx_sgd_per_usd is not None
+            adhoc_meter = AdhocSpendMeter(
+                ledger=ledger,
+                study_label=adhoc_label,
+                fx_sgd_per_usd=float(budget.fx_sgd_per_usd),
+            )
 
-    pricing_key = _resolve_pricing_key(provider, anthropic_model=anthropic_model, paid=paid)
+    pricing_key = _resolve_pricing_key(
+        provider,
+        anthropic_model=anthropic_model,
+        paid=paid,
+        lmstudio_base_url=lmstudio_base_url,
+        openai_compatible_api_key=openai_compatible_api_key,
+    )
     model_id = anthropic_model if provider == "anthropic" else lmstudio_model
+    from senna_backend.spend.meter import RunSpendMeter
+
+    active_meter = meter if meter is not None else adhoc_meter
     worst_micro = 0
     if paid and meter is not None:
         worst_micro = meter._worst_case_micro(
@@ -189,6 +244,28 @@ async def llm_complete(
             pricing_key=pricing_key,
         )
         await meter.before_call(
+            system_text=system_text,
+            user_text=user_text,
+            wire_max_tokens=wire_max,
+            pricing_key=pricing_key,
+        )
+    elif paid and adhoc_meter is not None:
+        probe = RunSpendMeter(
+            ledger=adhoc_meter.ledger,
+            simulation_id="__adhoc__",
+            study_label=adhoc_meter.study_label,
+            experiment_id=None,
+            run_arm="adhoc",
+            hard_stop_usd_micro=1,
+            fx_sgd_per_usd=adhoc_meter.fx_sgd_per_usd,
+        )
+        worst_micro = probe._worst_case_micro(
+            system_text=system_text,
+            user_text=user_text,
+            wire_max_tokens=wire_max,
+            pricing_key=pricing_key,
+        )
+        await adhoc_meter.before_call(
             system_text=system_text,
             user_text=user_text,
             wire_max_tokens=wire_max,
@@ -267,8 +344,8 @@ async def llm_complete(
         wire_max_tokens=wire_max,
     )
 
-    if paid and meter is not None:
-        await meter.after_call(
+    if paid and active_meter is not None:
+        await active_meter.after_call(
             system_text=system_text,
             user_text=user_text,
             wire_max_tokens=wire_max,

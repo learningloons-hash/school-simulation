@@ -12,7 +12,7 @@ class SpendReason:
     message: str
 
 
-@dataclass(frozen=True)
+@dataclass
 class SpendGuardRefused(Exception):
     """Preflight gate refusal; maps to HTTP 409."""
 

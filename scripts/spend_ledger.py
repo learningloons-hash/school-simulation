@@ -201,8 +201,23 @@ def cmd_export(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     out = Path(args.out or "spend_ledger_export.json")
+    if out.suffix.lower() != ".json":
+        out = out.with_suffix(".json")
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"events": events}, indent=2), encoding="utf-8")
     print(f"wrote {out}")
+    csv_path = out.with_suffix(".csv")
+    if events:
+        import csv
+
+        fieldnames = list(events[0].keys())
+        with csv_path.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(events)
+    else:
+        csv_path.write_text("", encoding="utf-8")
+    print(f"wrote {csv_path}")
     return 0
 
 
