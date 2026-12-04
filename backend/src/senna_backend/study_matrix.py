@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from dataclasses import dataclass
@@ -84,6 +85,67 @@ def matrix_canonical_sha256(doc: dict[str, Any]) -> str:
     return hashlib.sha256(
         json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+
+
+def default_repo_root() -> Path:
+    """Repository root (school-simulation/), derived from this module location."""
+    return Path(__file__).resolve().parents[3]
+
+
+def _load_scenario_from_sqlite_sync(sqlite_path: str, scenario_id: str) -> ScenarioConfig | None:
+    from senna_backend.scenarios.loader import load_scenario_for_run
+
+    try:
+        cfg, _ = asyncio.run(load_scenario_for_run(sqlite_path, scenario_id))
+        return cfg
+    except KeyError:
+        return None
+
+
+async def load_scenario_for_matrix_run(
+    *,
+    scenario_id: str,
+    scenario_yaml_path: str | None,
+    repo_root: Path,
+    sqlite_path: str | None = None,
+) -> ScenarioConfig:
+    """Async resolver for matrix runner (safe inside asyncio.run dry-run)."""
+    if sqlite_path and Path(sqlite_path).is_file():
+        from senna_backend.scenarios.loader import load_scenario_for_run
+
+        try:
+            cfg, _ = await load_scenario_for_run(sqlite_path, scenario_id)
+            return cfg
+        except KeyError:
+            pass
+    return resolve_scenario_config(
+        scenario_id,
+        scenario_yaml_path=scenario_yaml_path,
+        repo_root=repo_root,
+        sqlite_path=None,
+    )
+
+
+def resolve_scenario_config(
+    scenario_id: str,
+    *,
+    scenario_yaml_path: str | None,
+    repo_root: Path,
+    sqlite_path: str | None = None,
+) -> ScenarioConfig:
+    """Resolve scenario yaml path or builtin registry (sync; optional sqlite read)."""
+    if sqlite_path:
+        loaded = _load_scenario_from_sqlite_sync(sqlite_path, scenario_id)
+        if loaded is not None:
+            return loaded
+    if scenario_yaml_path:
+        path = Path(str(scenario_yaml_path))
+        if not path.is_absolute():
+            path = repo_root / path
+        return load_scenario_document(path)
+    from senna_backend.scenarios.registry import get_scenario
+
+    return get_scenario(scenario_id)
 
 
 def _deny_ids(extra_file: str | None, repo_root: Path) -> set[int]:
@@ -216,18 +278,18 @@ def validate_matrix_doc(
     return errors
 
 
-def _personas_for_case(case: dict[str, Any], repo_root: Path) -> tuple[ScenarioConfig, list[PersonaTemplate]]:
-    yaml_rel = case.get("scenario_yaml_path")
-    if yaml_rel:
-        path = Path(str(yaml_rel))
-        if not path.is_absolute():
-            path = repo_root / path
-        cfg = load_scenario_document(path)
-    else:
-        sid = str(case["scenario_id"])
-        from senna_backend.scenarios.registry import get_scenario
-
-        cfg = get_scenario(sid)
+def _personas_for_case(
+    case: dict[str, Any],
+    repo_root: Path,
+    *,
+    sqlite_path: str | None = None,
+) -> tuple[ScenarioConfig, list[PersonaTemplate]]:
+    cfg = resolve_scenario_config(
+        str(case["scenario_id"]),
+        scenario_yaml_path=case.get("scenario_yaml_path"),
+        repo_root=repo_root,
+        sqlite_path=sqlite_path,
+    )
     limit = int(case.get("agent_limit", len(cfg.personas)))
     return cfg, list(cfg.personas[:limit])
 
@@ -238,8 +300,9 @@ def _windows_sha_for_cell(
     repo_root: Path,
     cell: dict[str, Any],
     replicate_id: int,
+    sqlite_path: str | None = None,
 ) -> str | None:
-    cfg, personas_core = _personas_for_case(case, repo_root)
+    cfg, personas_core = _personas_for_case(case, repo_root, sqlite_path=sqlite_path)
     horizon = int(case["horizon"])
     strat = str(cell.get("sampling_strategy", "full_census"))
     inc = int(cell.get("inclusion_size", 10))
@@ -287,10 +350,12 @@ def _windows_sha_for_cell(
 def expand_matrix(
     doc: dict[str, Any],
     *,
-    repo_root: Path,
+    repo_root: Path | None = None,
     study_label: str | None = None,
     settings: Settings | None = None,
+    sqlite_path: str | None = None,
 ) -> tuple[list[MatrixRunSpec], list[str]]:
+    repo_root = repo_root or default_repo_root()
     errors = validate_matrix_doc(doc, repo_root=repo_root, study_label=study_label, settings=settings)
     if errors:
         return [], errors
@@ -325,16 +390,14 @@ def expand_matrix(
         pv = str(cell.get("prompt_variant_id", "primary"))
         arm = str(cell.get("run_arm", "simulation"))
         profile = str(cell.get("model_profile_id", default_profile))
-        if strat == HYBRID_STRATEGY:
-            pricing = "hybrid_execute_refused"
-        else:
-            pricing = _pricing_status_for_profile(profile, settings=settings)
+        pricing = _pricing_status_for_profile(profile, settings=settings)
         for rid in reps_sel:
             windows_sha = _windows_sha_for_cell(
                 case=case,
                 repo_root=repo_root,
                 cell=cell,
                 replicate_id=rid,
+                sqlite_path=sqlite_path,
             )
             out.append(
                 MatrixRunSpec(
@@ -366,38 +429,59 @@ def load_matrix(path: Path) -> dict[str, Any]:
     return _load_mapping(path)
 
 
-def scenario_config_for_run(run: MatrixRunSpec, *, repo_root: Path) -> ScenarioConfig:
-    if run.scenario_yaml_path:
-        path = Path(run.scenario_yaml_path)
-        if not path.is_absolute():
-            path = repo_root / path
-        return load_scenario_document(path)
-    return get_scenario(run.scenario_id)
+def scenario_config_for_run(
+    run: MatrixRunSpec,
+    *,
+    repo_root: Path | None = None,
+    sqlite_path: str | None = None,
+) -> ScenarioConfig:
+    repo_root = repo_root or default_repo_root()
+    return resolve_scenario_config(
+        run.scenario_id,
+        scenario_yaml_path=run.scenario_yaml_path,
+        repo_root=repo_root,
+        sqlite_path=sqlite_path,
+    )
 
 
-def get_scenario(scenario_id: str) -> ScenarioConfig:
-    from senna_backend.scenarios.registry import get_scenario as _get
-
-    return _get(scenario_id)
+async def scenario_config_for_run_async(
+    run: MatrixRunSpec,
+    *,
+    repo_root: Path | None = None,
+    sqlite_path: str | None = None,
+) -> ScenarioConfig:
+    repo_root = repo_root or default_repo_root()
+    return await load_scenario_for_matrix_run(
+        scenario_id=run.scenario_id,
+        scenario_yaml_path=run.scenario_yaml_path,
+        repo_root=repo_root,
+        sqlite_path=sqlite_path,
+    )
 
 
 def inclusion_draws_for_matrix(
     *,
     doc: dict[str, Any],
-    repo_root: Path,
+    repo_root: Path | None = None,
+    sqlite_path: str | None = None,
     scenario_resolver: Callable[[str], tuple[ScenarioConfig, list[PersonaTemplate]]] | None = None,
 ) -> list[dict[str, Any]]:
+    repo_root = repo_root or default_repo_root()
+
     def _default_resolver(scenario_id: str) -> tuple[ScenarioConfig, list[PersonaTemplate]]:
         for case in (doc.get("cases") or {}).values():
             if str(case.get("scenario_id")) == scenario_id:
-                return _personas_for_case(case, repo_root)
-        from senna_backend.scenarios.registry import get_scenario
-
-        cfg = get_scenario(scenario_id)
+                return _personas_for_case(case, repo_root, sqlite_path=sqlite_path)
+        cfg = resolve_scenario_config(
+            scenario_id,
+            scenario_yaml_path=None,
+            repo_root=repo_root,
+            sqlite_path=sqlite_path,
+        )
         return cfg, list(cfg.personas)
 
     resolve = scenario_resolver or _default_resolver
-    runs, errs = expand_matrix(doc, repo_root=repo_root)
+    runs, errs = expand_matrix(doc, repo_root=repo_root, sqlite_path=sqlite_path)
     if errs:
         raise ValueError("; ".join(errs))
     draws: list[dict[str, Any]] = []

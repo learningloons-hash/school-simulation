@@ -877,7 +877,7 @@ def _prepare_roster_from_core(
             workload_std=req.remainder_config.initial_workload_stress_distribution.std,
         )
         rem_slots = [{}] * remainder_count
-    prepared = prepare_run_roster(
+    return prepare_run_roster(
         sampling_strategy=req.sampling_strategy,
         scenario=scenario_cfg,
         personas_core=personas_core,
@@ -890,13 +890,6 @@ def _prepare_roster_from_core(
         network_edges=network_edges,
         network_centrality_by_agent=degree_by_agent,
     )
-    if req.sampling_strategy == "network_centrality" and prepared.inclusion_draw is None and degree_by_agent:
-        for row in prepared.sampling_audit.get("per_agent", []):
-            if isinstance(row, dict):
-                aid = row.get("agent_id")
-                if aid:
-                    row["degree_centrality"] = round(float(degree_by_agent.get(str(aid), 0.0)), 6)
-    return prepared
 
 
 def _compute_preflight_estimate(
@@ -1048,7 +1041,8 @@ async def build_preflight_response(
                 )
             )
         agent_ids_pf = [f"{personas[i].persona_id}_{i:03d}" for i in range(len(personas))]
-        if req.network_csv and str(req.network_csv).strip() and degree_by_agent_pf is None:
+        degree_by_agent_pf = {a: 0.0 for a in agent_ids_pf}
+        if req.network_csv and str(req.network_csv).strip():
             degree_by_agent_pf = degree_centrality(agent_ids_pf, network_edges_pf or [])
         tier_list, _ = compute_fidelity_tiers(
             sampling_strategy=req.sampling_strategy,
@@ -1460,6 +1454,22 @@ async def queue_simulation_run(
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
 
+    requested_vis = _req.visibility_policy.strip().lower()
+    network_visibility_fallback = False
+    visibility_effective_str = requested_vis
+    try:
+        req_vis_enum = VisibilityPolicy(requested_vis)
+    except ValueError:
+        req_vis_enum = VisibilityPolicy.BROADCAST
+    if req_vis_enum == VisibilityPolicy.NETWORK_BOUNDED and not (
+        _req.network_csv and _req.network_csv.strip()
+    ):
+        visibility_effective_str = "broadcast"
+        network_visibility_fallback = True
+        run_warnings.append(
+            "visibility_policy network_bounded requires network_csv; fell back to broadcast (ADR-002)."
+        )
+
     if not inclusion_mode:
         tier_list, tier_rationales = compute_fidelity_tiers(
             sampling_strategy=_req.sampling_strategy,
@@ -1478,28 +1488,11 @@ async def queue_simulation_run(
             personas_for_run=personas_final,
         )
 
-    requested_vis = _req.visibility_policy.strip().lower()
-    network_visibility_fallback = False
-    visibility_effective_str = requested_vis
-    try:
-        req_vis_enum = VisibilityPolicy(requested_vis)
-    except ValueError:
-        req_vis_enum = VisibilityPolicy.BROADCAST
-    if req_vis_enum == VisibilityPolicy.NETWORK_BOUNDED and not (
-        _req.network_csv and _req.network_csv.strip()
-    ):
-        visibility_effective_str = "broadcast"
-        network_visibility_fallback = True
-        run_warnings.append(
-            "visibility_policy network_bounded requires network_csv; fell back to broadcast (ADR-002)."
-        )
-
-    if _req.network_csv and _req.network_csv.strip():
-        for row in sampling_audit.get("per_agent", []):
-            if isinstance(row, dict):
-                aid = row.get("agent_id")
-                if aid:
-                    row["degree_centrality"] = round(float(degree_by_agent.get(str(aid), 0.0)), 6)
+    for row in sampling_audit.get("per_agent", []):
+        if isinstance(row, dict):
+            aid = row.get("agent_id")
+            if aid:
+                row["degree_centrality"] = round(float(degree_by_agent.get(str(aid), 0.0)), 6)
 
     likert_effective = resolve_likert_enabled(
         request_flag=_req.likert_self_report_enabled,

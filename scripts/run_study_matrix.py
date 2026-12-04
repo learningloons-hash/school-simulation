@@ -14,7 +14,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "backend" / "src"))
 
-from senna_backend.api.experiments import ExperimentCreateRequest, ExperimentRunStep, create_experiment_endpoint
 from senna_backend.api.simulations import SimulationRunRequest, build_preflight_response
 from senna_backend.config import Settings, get_settings
 from senna_backend.db.repo import upsert_user_scenario
@@ -30,7 +29,7 @@ from senna_backend.spend.guard import (
     spend_guard_dry_run_verdict,
 )
 from senna_backend.spend.ledger import SpendLedger, default_ledger_path, micro_to_usd
-from senna_backend.spend.reserve import gate_reserve_usd_micro, hard_stop_usd_micro
+from senna_backend.spend.reserve import gate_reserve_usd_micro
 from senna_backend.study_matrix import (
     HYBRID_STRATEGY,
     MatrixRunSpec,
@@ -38,7 +37,7 @@ from senna_backend.study_matrix import (
     inclusion_draws_for_matrix,
     load_matrix,
     matrix_canonical_sha256,
-    scenario_config_for_run,
+    scenario_config_for_run_async,
 )
 
 
@@ -55,6 +54,19 @@ def _ledger_path_from_args(settings: Settings, ledger_arg: str | None) -> Path:
             return p
         return p / "spend_ledger.sqlite"
     return Path(default_ledger_path(settings))
+
+
+def _app_sqlite_read_path(settings: Settings) -> str | None:
+    """Existing app DB for read-only scenario resolution (no creation)."""
+    p = Path(settings.sqlite_path)
+    if p.is_file():
+        return str(p.resolve())
+    env = os.environ.get("SQLITE_PATH", "").strip() or os.environ.get("SENNA_SQLITE_PATH", "").strip()
+    if env:
+        ep = Path(env).expanduser()
+        if ep.is_file():
+            return str(ep.resolve())
+    return None
 
 
 def _matrix_block(run: MatrixRunSpec) -> dict:
@@ -118,9 +130,12 @@ async def _preflight_row(
     *,
     provider: str | None,
     study_label: str | None,
+    sqlite_path: str | None,
 ) -> dict:
     req = _build_request(run, provider=provider, study_label=study_label)
-    scenario_cfg = scenario_config_for_run(run, repo_root=REPO_ROOT)
+    scenario_cfg = await scenario_config_for_run_async(
+        run, repo_root=REPO_ROOT, sqlite_path=sqlite_path
+    )
     pf = await build_preflight_response(settings, req, scenario_cfg_override=scenario_cfg)
     est_usd = float(pf.preflight.get("estimated_cost_usd") or 0.0)
     llm_provider = resolve_run_llm_provider(
@@ -227,13 +242,20 @@ async def _dry_run_matrix(
     ledger_path: Path,
     study_label: str | None,
     provider: str | None,
+    sqlite_path: str | None,
 ) -> tuple[list[dict], float, dict, list[str]]:
     rows: list[dict] = []
     total_usd = 0.0
     all_pricing_keys: list[str] = []
     any_paid = False
     for run in runs:
-        row = await _preflight_row(settings, run, provider=provider, study_label=study_label)
+        row = await _preflight_row(
+            settings,
+            run,
+            provider=provider,
+            study_label=study_label,
+            sqlite_path=sqlite_path,
+        )
         rows.append(row)
         total_usd += row["est_usd"]
         for pk in row["pricing_keys"]:
@@ -312,13 +334,19 @@ async def _dry_run(args: argparse.Namespace) -> int:
     path = Path(args.matrix)
     doc = load_matrix(path)
     study_label = None if args.provider == "lmstudio" else args.study_label
-    runs, errors = expand_matrix(doc, repo_root=REPO_ROOT, study_label=study_label)
+    settings = get_settings()
+    sqlite_path = _app_sqlite_read_path(settings)
+    runs, errors = expand_matrix(
+        doc,
+        repo_root=REPO_ROOT,
+        study_label=study_label,
+        sqlite_path=sqlite_path,
+    )
     if errors:
         for e in errors:
             print(f"ERROR: {e}", file=sys.stderr)
         return 1
 
-    settings = get_settings()
     ledger_path = _ledger_path_from_args(settings, args.ledger)
     if args.ledger:
         os.environ["SENNA_SPEND_LEDGER_PATH"] = str(ledger_path)
@@ -330,6 +358,7 @@ async def _dry_run(args: argparse.Namespace) -> int:
         ledger_path=ledger_path,
         study_label=study_label,
         provider=args.provider,
+        sqlite_path=sqlite_path,
     )
     if ledger_errors:
         for e in ledger_errors:
@@ -352,7 +381,11 @@ async def _dry_run(args: argparse.Namespace) -> int:
     _print_dry_run(doc, rows, total_usd, verdict, fx=float(fx))
 
     if args.draws:
-        draws = inclusion_draws_for_matrix(doc=doc, repo_root=REPO_ROOT)
+        draws = inclusion_draws_for_matrix(
+            doc=doc,
+            repo_root=REPO_ROOT,
+            sqlite_path=sqlite_path,
+        )
         Path(args.draws).write_text(json.dumps(draws, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"wrote inclusion draws to {args.draws}")
 
@@ -361,7 +394,9 @@ async def _dry_run(args: argparse.Namespace) -> int:
     return 0
 
 
-def _experiment_step(run: MatrixRunSpec, *, provider: str | None) -> ExperimentRunStep:
+def _experiment_step(run: MatrixRunSpec, *, provider: str | None):
+    from senna_backend.api.experiments import ExperimentRunStep
+
     return ExperimentRunStep(
         sampling_strategy=run.sampling_strategy,
         agent_limit=run.agent_limit,
@@ -380,10 +415,6 @@ def _experiment_step(run: MatrixRunSpec, *, provider: str | None) -> ExperimentR
 async def _execute(args: argparse.Namespace) -> int:
     path = Path(args.matrix)
     doc = load_matrix(path)
-    sha = matrix_canonical_sha256(doc)
-    if args.confirm_matrix_sha256 != sha:
-        print("ERROR: --confirm-matrix-sha256 mismatch", file=sys.stderr)
-        return 1
 
     provider = args.provider
     if provider == "lmstudio":
@@ -397,25 +428,35 @@ async def _execute(args: argparse.Namespace) -> int:
             return 1
         study_label = args.study_label
 
-    for cell in doc.get("cells") or []:
-        if str(cell.get("sampling_strategy")) == HYBRID_STRATEGY:
-            print("ERROR: hybrid_requires_m4", file=sys.stderr)
-            return 1
-
-    runs, errors = expand_matrix(doc, repo_root=REPO_ROOT, study_label=study_label)
+    settings = get_settings()
+    sqlite_path = _app_sqlite_read_path(settings)
+    runs, errors = expand_matrix(
+        doc,
+        repo_root=REPO_ROOT,
+        study_label=study_label,
+        sqlite_path=sqlite_path,
+    )
     if errors:
         for e in errors:
             print(f"ERROR: {e}", file=sys.stderr)
         return 1
 
-    runs = [r for r in runs if r.pricing_status != "hybrid_execute_refused"]
-    if not provider == "lmstudio":
-        unpriced = [r for r in runs if r.pricing_status in ("unpriced", "hybrid_execute_refused")]
+    sha = matrix_canonical_sha256(doc)
+    if args.confirm_matrix_sha256 != sha:
+        print("ERROR: --confirm-matrix-sha256 mismatch", file=sys.stderr)
+        return 1
+
+    for cell in doc.get("cells") or []:
+        if str(cell.get("sampling_strategy")) == HYBRID_STRATEGY:
+            print("ERROR: hybrid_requires_m4", file=sys.stderr)
+            return 1
+
+    if provider != "lmstudio":
+        unpriced = [r for r in runs if r.pricing_status == "unpriced"]
         if unpriced:
             print("ERROR: matrix contains unpriced cells; refuse at execute", file=sys.stderr)
             return 1
 
-    settings = get_settings()
     ledger_path = _ledger_path_from_args(settings, args.ledger)
     if args.ledger:
         os.environ["SENNA_SPEND_LEDGER_PATH"] = str(ledger_path)
@@ -427,6 +468,7 @@ async def _execute(args: argparse.Namespace) -> int:
         ledger_path=ledger_path,
         study_label=study_label,
         provider=provider,
+        sqlite_path=sqlite_path,
     )
     if ledger_errors:
         for e in ledger_errors:
@@ -445,6 +487,8 @@ async def _execute(args: argparse.Namespace) -> int:
         runs = [r for r in runs if (r.cell_id, r.replicate_id) not in done]
         print(f"skip-completed: {before - len(runs)} runs already done")
 
+    from senna_backend.api.experiments import ExperimentCreateRequest, create_experiment_endpoint
+
     by_case: dict[str, list[MatrixRunSpec]] = defaultdict(list)
     for run in runs:
         by_case[run.case_key].append(run)
@@ -457,6 +501,9 @@ async def _execute(args: argparse.Namespace) -> int:
         for bi, chunk in enumerate(chunks):
             first = chunk[0]
             inv = first.invariants
+            exp_profile = None if provider == "lmstudio" else first.model_profile_id
+            if provider == "lmstudio":
+                exp_profile = "local_lmstudio_default"
             body = ExperimentCreateRequest(
                 name=f"{doc.get('matrix_id')}:{case_key}:batch{bi + 1}",
                 scenario_id=scenario_id,
@@ -470,7 +517,7 @@ async def _execute(args: argparse.Namespace) -> int:
                 convergence_threshold=inv.get("convergence_threshold"),
                 run_arm=first.run_arm,
                 study_label=study_label,
-                model_profile_id="lmstudio" if provider == "lmstudio" else first.model_profile_id,
+                model_profile_id=exp_profile,
                 llm_provider=provider or "anthropic",
                 runs=[_experiment_step(r, provider=provider) for r in chunk],
             )

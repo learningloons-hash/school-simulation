@@ -8,6 +8,9 @@ prompt_variants:
   p1: |
     Alternate framing line for variant p1 (synthetic demo only).
     Prompt version: v1.
+  p2: |
+    Alternate framing line for variant p2 (synthetic demo only).
+    Prompt version: v1.
 roster_windows:
   absence_notice_scope: all_inactive
   handover_template: |
