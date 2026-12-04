@@ -638,7 +638,13 @@ def has_number(text: str, value: float, tol: float = 0.006) -> bool:
 
 
 def matrix_sha_from(text: str) -> str:
-    m = re.search(r"matrix[_ ]sha256\W{0,6}([0-9a-f]{64})", text, re.I)
+    # Older form: "matrix_sha256: <hex>" / "matrix sha256 = <hex>".
+    m = re.search(r"matrix[_ ]sha256\W{0,6}([0-9a-f]{64})(?![0-9a-f])", text, re.I)
+    if not m:
+        # Runner form: "matrix_id=<id> sha256=<hex>" on one line.
+        m = re.search(
+            r"matrix_id=\S+[^\n]*?\bsha256=([0-9a-f]{64})(?![0-9a-f])", text, re.I
+        )
     assert m, f"dry-run output does not show matrix_sha256:\n{text[:1500]}"
     return m.group(1)
 
