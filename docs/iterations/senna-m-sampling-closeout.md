@@ -3,7 +3,7 @@
 - **Branch:** `cursor/m-sampling-2f83`
 - **PR:** https://github.com/learningloons-hash/school-simulation/pull/26
 - **Base:** `main` @ `afb91d7`
-- **Head SHA:** _(set at push — see git log)_
+- **Head SHA:** `ee063c0`
 
 ## Blocker fixes
 
