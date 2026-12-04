@@ -13,6 +13,7 @@ the CLI's positional argument (``matrix_args``).
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -301,13 +302,34 @@ def test_M4_dry_run_no_ledger_writes_no_network(monkeypatch, tmp_path):
         case = _small_case(c, tmp_path)
     path = write_matrix(tmp_path, cases={"case_s": case}, cells=[_census(replicates=(0, 1)), _incl(replicates=(0, 1))])
     attempts: list = []
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
 
-    def _blocked(self, address, *a, **k):
+    def _is_loopback(address) -> bool:
+        # Only literal loopback IPs pass (Windows Proactor self-pipe / socketpair
+        # connects to 127.0.0.1 or ::1 on an ephemeral port). Hostnames, provider
+        # IPs and any non-loopback address are blocked.
+        if not isinstance(address, tuple) or not address:
+            return False
+        try:
+            return ipaddress.ip_address(str(address[0]).split("%", 1)[0]).is_loopback
+        except ValueError:
+            return False
+
+    def _blocked_connect(self, address, *a, **k):
+        if _is_loopback(address):
+            return real_connect(self, address, *a, **k)
         attempts.append(address)
         raise OSError(f"socket connect blocked in test: {address}")
 
-    monkeypatch.setattr(socket.socket, "connect", _blocked)
-    monkeypatch.setattr(socket.socket, "connect_ex", _blocked)
+    def _blocked_connect_ex(self, address, *a, **k):
+        if _is_loopback(address):
+            return real_connect_ex(self, address, *a, **k)
+        attempts.append(address)
+        raise OSError(f"socket connect blocked in test: {address}")
+
+    monkeypatch.setattr(socket.socket, "connect", _blocked_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", _blocked_connect_ex)
     before = ledger_counts()
     events_before = len(ledger_events())
     r = _dry(path, "--study-label", LABEL)
