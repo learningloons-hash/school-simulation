@@ -607,7 +607,11 @@ def test_M11_provider_lmstudio_end_to_end_free(monkeypatch, tmp_path):
         assert s["config_snapshot"].get("llm_provider") == "lmstudio"
     assert llm.calls, "fake local model never called"
     assert [x for x in http.calls if "anthropic" in x["url"] or "openai.com" in x["url"] or "openrouter" in x["url"]] == []
-    assert len(ledger_events()) == events_before, "ledger events written on the free path"
+    # Spec line 219 (clarified 4 Dec 2026): the existing M5 guard logs free runs as exempt_free at
+    # usd_micro=0; anything else (other kind, or non-zero usd_micro) is a failure.
+    new_events = ledger_events()[events_before:]
+    unexpected = [e for e in new_events if e.get("kind") != "exempt_free" or int(e.get("usd_micro") or 0) != 0]
+    assert unexpected == [], f"non-exempt_free or non-zero ledger events written on the free path: {unexpected}"
 
 
 def test_M11_provider_lmstudio_refuses_a_study_label(monkeypatch, tmp_path):
