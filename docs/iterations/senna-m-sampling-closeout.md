@@ -4,6 +4,14 @@
 - **PR:** https://github.com/learningloons-hash/school-simulation/pull/26
 - **Head SHA:** see `git rev-parse HEAD` on this branch.
 
+## Correction 5 (F1)
+
+| ID | Fix |
+|---|---|
+| F1 | Dry-run totals block prints pinned FX: `fx_usd_sgd=<ledger or --fx rate>` before USD/SGD row lines (allowed and refused verdicts both call `_print_dry_run`). |
+
+**Spec (§6.2 dry-run / §6.3 clarification 4 Dec):** per-run preflight and matrix totals are shown in USD and SGD at the **ledger’s pinned FX**, and that rate is **printed explicitly** (`fx_usd_sgd=…`) — not only implied from the SGD columns.
+
 ## Correction 4 (E1)
 
 | ID | Fix |

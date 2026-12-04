@@ -365,6 +365,7 @@ def _print_dry_run(
         f"ledger remaining_usd_before={verdict.get('remaining_usd_before')} "
         f"remaining_usd_after={verdict.get('remaining_usd_after')}"
     )
+    print(f"fx_usd_sgd={fx}")
     priced_n = sum(1 for row in rows if row["run"].pricing_status == "priced")
     unpriced_n = len(rows) - priced_n
     print(
