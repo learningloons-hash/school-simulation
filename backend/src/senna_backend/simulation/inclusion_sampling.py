@@ -8,7 +8,7 @@ import random
 from dataclasses import asdict, dataclass
 from typing import Any, Iterable
 
-from senna_backend.scenarios.registry import PersonaTemplate
+from senna_backend.scenarios.registry import PersonaTemplate, ScenarioConfig
 from senna_backend.simulation.remainder import is_synthetic_remainder_persona
 from senna_backend.simulation.sampling_strategy import INCLUSION_SAMPLING_STRATEGIES
 
@@ -32,6 +32,37 @@ class InclusionDraw:
         out = {k: (list(v) if isinstance(v, tuple) else v) for k, v in asdict(self).items()}
         out["network_edges_dropped"] = int(network_edges_dropped)
         return out
+
+
+def draw_inclusion_for_core_pool(
+    *,
+    strategy: str,
+    scenario: ScenarioConfig,
+    personas_core: list[PersonaTemplate],
+    inclusion_size: int,
+    replicate_id: int,
+    network_edges: Iterable[tuple[str, str, float]] | None,
+) -> InclusionDraw:
+    """Single draw entry point shared by runtime roster prep and matrix --draws audit."""
+    from senna_backend.simulation.remainder import is_synthetic_remainder_persona
+    from senna_backend.simulation.sampling_strategy import unique_roles_from_scenario
+
+    pool_indices = [i for i, p in enumerate(personas_core) if not is_synthetic_remainder_persona(p)]
+    pool_personas = [personas_core[i] for i in pool_indices]
+    pool_agent_ids = tuple(f"{personas_core[i].persona_id}_{i:03d}" for i in pool_indices)
+    return draw_inclusion(
+        strategy=strategy,
+        personas=pool_personas,
+        pool_agent_ids=pool_agent_ids,
+        inclusion_size=inclusion_size,
+        replicate_id=replicate_id,
+        network_edges=network_edges,
+        formal_role_holders=formal_role_holder_agent_ids(
+            pool_agent_ids=pool_agent_ids,
+            personas=pool_personas,
+        ),
+        scenario_roles_ordered=unique_roles_from_scenario(scenario),
+    )
 
 
 def is_inclusion_sampling_strategy(strategy: str) -> bool:

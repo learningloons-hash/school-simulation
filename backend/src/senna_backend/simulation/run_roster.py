@@ -9,9 +9,7 @@ from senna_backend.scenarios.registry import PersonaTemplate, ScenarioConfig
 from senna_backend.simulation.inclusion_sampling import (
     InclusionDraw,
     build_inclusion_sampling_audit,
-    draw_inclusion,
     filter_network_edges_for_inclusion,
-    formal_role_holder_agent_ids,
     is_inclusion_sampling_strategy,
 )
 from senna_backend.simulation.remainder import is_synthetic_remainder_persona
@@ -65,18 +63,15 @@ def prepare_run_roster(
     filtered_edges = network_edges
 
     if is_inclusion_sampling_strategy(sampling_strategy):
-        draw: InclusionDraw = draw_inclusion(
+        from senna_backend.simulation.inclusion_sampling import draw_inclusion_for_core_pool
+
+        draw: InclusionDraw = draw_inclusion_for_core_pool(
             strategy=sampling_strategy,
-            personas=pool_personas,
-            pool_agent_ids=pool_agent_ids,
+            scenario=scenario,
+            personas_core=personas_core,
             inclusion_size=inclusion_size,
             replicate_id=replicate_id,
             network_edges=network_edges,
-            formal_role_holders=formal_role_holder_agent_ids(
-                pool_agent_ids=pool_agent_ids,
-                personas=pool_personas,
-            ),
-            scenario_roles_ordered=unique_roles_from_scenario(scenario),
         )
         aid_to_pool_idx = {pool_agent_ids[j]: pool_indices[j] for j in range(len(pool_indices))}
         included_slots = sorted(aid_to_pool_idx[aid] for aid in draw.included_agent_ids)

@@ -15,6 +15,7 @@ invariants:
 cases:
   case_b:
     scenario_id: m_sampling_demo
+    scenario_yaml_path: docs/examples/m_sampling_demo_scenario.yaml
     horizon: 20
     agent_limit: 19
     network_csv_path: docs/examples/m_sampling_demo_network.csv

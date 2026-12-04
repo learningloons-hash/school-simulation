@@ -93,6 +93,10 @@ class ExperimentRunStep(BaseModel):
     inclusion_size: int | None = Field(default=None, ge=1, le=300)
     prompt_variant_id: str | None = None
     matrix_cell_id: str | None = Field(default=None, max_length=128)
+    matrix: dict[str, Any] | None = Field(
+        default=None,
+        description="Full study-matrix block copied to config_snapshot.matrix for this child run.",
+    )
 
     @field_validator("sampling_strategy")
     @classmethod

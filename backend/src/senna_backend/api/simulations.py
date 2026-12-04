@@ -22,6 +22,7 @@ from senna_backend.roster.csv_roster import (
     personas_for_run as build_personas_from_roster,
 )
 from senna_backend.scenarios.loader import load_scenario_for_run
+from senna_backend.scenarios.registry import ScenarioConfig
 from senna_backend.db.repo import (
     create_simulation_run,
     get_simulation_export_bundle,
@@ -236,6 +237,7 @@ async def run_simulation_task_guarded(
     slot_overrides: list[dict[str, Any]] | None = None,
     roster_slot_indices: list[int] | None = None,
     system_framing_override: str | None = None,
+    allow_empty_active_rounds: bool = False,
     scenario_config: Any | None = None,
     simulation_mode: str = "full_round_robin",
     speakers_per_round: int = 2,
@@ -306,6 +308,7 @@ async def run_simulation_task_guarded(
             slot_overrides=slot_overrides,
             roster_slot_indices=roster_slot_indices,
             system_framing_override=system_framing_override,
+            allow_empty_active_rounds=allow_empty_active_rounds,
             scenario_config=scenario_config,
             simulation_mode=simulation_mode,
             speakers_per_round=speakers_per_round,
@@ -806,6 +809,7 @@ def _activity_counts_for_personas(
     total_rounds: int,
     *,
     roster_slot_indices: list[int] | None = None,
+    allow_empty_active_rounds: bool = False,
 ) -> tuple[list[int] | None, list[str]]:
     from senna_backend.simulation.roster_windows import (
         active_agents_per_round_rows,
@@ -819,7 +823,12 @@ def _activity_counts_for_personas(
         agent_ids = [f"{personas[i].persona_id}_{roster_slot_indices[i]:03d}" for i in range(len(personas))]
     else:
         agent_ids = [f"{p.persona_id}_{i:03d}" for i, p in enumerate(personas)]
-    windows, warnings = resolve_activity_windows(agent_ids, personas, total_rounds)
+    windows, warnings = resolve_activity_windows(
+        agent_ids,
+        personas,
+        total_rounds,
+        allow_empty_active_rounds=allow_empty_active_rounds,
+    )
     if not windowing_active(windows, total_rounds):
         return None, []
     rows = active_agents_per_round_rows(windows, agent_ids, total_rounds)
@@ -932,7 +941,12 @@ def _compute_preflight_estimate(
     )
 
 
-async def build_preflight_response(settings: Settings, req: SimulationRunRequest) -> PreflightResponse:
+async def build_preflight_response(
+    settings: Settings,
+    req: SimulationRunRequest,
+    *,
+    scenario_cfg_override: ScenarioConfig | None = None,
+) -> PreflightResponse:
     """Shared preflight path for POST /simulations/preflight (no DB write)."""
     llm_provider = resolve_run_llm_provider(
         request_llm_provider=req.llm_provider,
@@ -960,10 +974,13 @@ async def build_preflight_response(settings: Settings, req: SimulationRunRequest
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
-    try:
-        scenario_cfg, _ = await load_scenario_for_run(settings.sqlite_path, req.scenario_id)
-    except KeyError:
-        raise HTTPException(status_code=404, detail=f"Unknown scenario_id: {req.scenario_id}") from None
+    if scenario_cfg_override is not None:
+        scenario_cfg = scenario_cfg_override
+    else:
+        try:
+            scenario_cfg, _ = await load_scenario_for_run(settings.sqlite_path, req.scenario_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail=f"Unknown scenario_id: {req.scenario_id}") from None
 
     remainder_count = int(req.remainder_config.remainder_count) if req.remainder_config else 0
     core_limit = req.agent_limit - remainder_count if remainder_count > 0 else req.agent_limit
@@ -995,26 +1012,61 @@ async def build_preflight_response(settings: Settings, req: SimulationRunRequest
         _resolve_prompt_variant_for_run(scenario_cfg, req.prompt_variant_id)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    try:
-        prepared_pf = _prepare_roster_from_core(
-            req=req,
-            scenario_cfg=scenario_cfg,
-            personas_core=personas_core,
-            slot_overrides_core=None,
+    pf_inclusion = is_inclusion_sampling_strategy(req.sampling_strategy)
+    if pf_inclusion:
+        try:
+            prepared_pf = _prepare_roster_from_core(
+                req=req,
+                scenario_cfg=scenario_cfg,
+                personas_core=personas_core,
+                slot_overrides_core=None,
+                roster_by_slot=roster_by_slot,
+                network_edges=network_edges_pf,
+                degree_by_agent=degree_by_agent_pf,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        personas = prepared_pf.personas
+        tier_list = prepared_pf.tier_list
+        pf_slot_indices = prepared_pf.roster_slot_indices
+        pf_allow_empty = True
+    else:
+        personas = list(personas_core)
+        remainder_count_pf = int(req.remainder_config.remainder_count) if req.remainder_config else 0
+        if remainder_count_pf > 0 and req.remainder_config is not None:
+            personas = personas + list(
+                build_synthetic_remainder_personas(
+                    scenario_cfg,
+                    remainder_count_pf,
+                    random_seed=req.random_seed,
+                    support_mean=req.remainder_config.initial_support_distribution.mean,
+                    support_std=req.remainder_config.initial_support_distribution.std,
+                    resistance_mean=req.remainder_config.initial_resistance_distribution.mean,
+                    resistance_std=req.remainder_config.initial_resistance_distribution.std,
+                    workload_mean=req.remainder_config.initial_workload_stress_distribution.mean,
+                    workload_std=req.remainder_config.initial_workload_stress_distribution.std,
+                )
+            )
+        agent_ids_pf = [f"{personas[i].persona_id}_{i:03d}" for i in range(len(personas))]
+        if req.network_csv and str(req.network_csv).strip() and degree_by_agent_pf is None:
+            degree_by_agent_pf = degree_centrality(agent_ids_pf, network_edges_pf or [])
+        tier_list, _ = compute_fidelity_tiers(
+            sampling_strategy=req.sampling_strategy,
+            scenario=scenario_cfg,
+            personas_for_run=personas,
             roster_by_slot=roster_by_slot,
-            network_edges=network_edges_pf,
-            degree_by_agent=degree_by_agent_pf,
+            agent_ids_in_order=agent_ids_pf if req.sampling_strategy == "network_centrality" else None,
+            network_centrality_by_agent=degree_by_agent_pf if req.sampling_strategy == "network_centrality" else None,
         )
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
-    personas = prepared_pf.personas
-    tier_list = prepared_pf.tier_list
+        pf_slot_indices = None
+        pf_allow_empty = False
 
     try:
         active_counts_pf, window_warnings_pf = _activity_counts_for_personas(
             personas,
             req.total_rounds,
-            roster_slot_indices=prepared_pf.roster_slot_indices,
+            roster_slot_indices=pf_slot_indices,
+            allow_empty_active_rounds=pf_allow_empty,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
@@ -1313,51 +1365,118 @@ async def queue_simulation_run(
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    try:
-        prepared_q = _prepare_roster_from_core(
-            req=_req,
-            scenario_cfg=scenario_cfg,
-            personas_core=personas_core,
-            slot_overrides_core=slot_overrides,
-            roster_by_slot=roster_parse.by_slot if roster_parse else None,
-            network_edges=network_edges_q,
-            degree_by_agent=degree_core,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
+    inclusion_mode = is_inclusion_sampling_strategy(_req.sampling_strategy)
+    inclusion_draw_snap: dict[str, Any] | None = None
+    inclusion_network_edges_dropped = 0
+    roster_slot_indices_for_task: list[int] | None = None
+    edges_for_neighbors: list[tuple[str, str, float]] | None = network_edges_q
 
-    personas_final = prepared_q.personas
-    slot_overrides = prepared_q.slot_overrides
-    roster_slot_indices = prepared_q.roster_slot_indices
-    inclusion_draw_snap = prepared_q.inclusion_draw
-    inclusion_network_edges_dropped = prepared_q.network_edges_dropped
-
-    try:
-        active_counts_q, window_warnings_q = _activity_counts_for_personas(
-            personas_final,
-            _req.total_rounds,
-            roster_slot_indices=roster_slot_indices,
+    if inclusion_mode:
+        try:
+            prepared_q = _prepare_roster_from_core(
+                req=_req,
+                scenario_cfg=scenario_cfg,
+                personas_core=personas_core,
+                slot_overrides_core=slot_overrides,
+                roster_by_slot=roster_parse.by_slot if roster_parse else None,
+                network_edges=network_edges_q,
+                degree_by_agent=degree_core,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        personas_final = prepared_q.personas
+        slot_overrides = prepared_q.slot_overrides
+        roster_slot_indices_for_task = prepared_q.roster_slot_indices
+        inclusion_draw_snap = prepared_q.inclusion_draw
+        inclusion_network_edges_dropped = prepared_q.network_edges_dropped
+        personas_for_task = personas_final
+        slot_for_task = slot_overrides
+        agent_ids_for_audit = prepared_q.agent_ids
+        tier_list = prepared_q.tier_list
+        tier_rationales = prepared_q.tier_rationales
+        sampling_audit = prepared_q.sampling_audit
+        edges_for_neighbors = (
+            prepared_q.filtered_edges if prepared_q.filtered_edges is not None else network_edges_q
         )
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
+        try:
+            active_counts_q, window_warnings_q = _activity_counts_for_personas(
+                personas_final,
+                _req.total_rounds,
+                roster_slot_indices=roster_slot_indices_for_task,
+                allow_empty_active_rounds=True,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+    else:
+        personas_final = list(personas_core)
+        if remainder_count > 0:
+            assert remainder_cfg is not None
+            synth = build_synthetic_remainder_personas(
+                scenario_cfg,
+                remainder_count,
+                random_seed=_req.random_seed,
+                support_mean=remainder_cfg.initial_support_distribution.mean,
+                support_std=remainder_cfg.initial_support_distribution.std,
+                resistance_mean=remainder_cfg.initial_resistance_distribution.mean,
+                resistance_std=remainder_cfg.initial_resistance_distribution.std,
+                workload_mean=remainder_cfg.initial_workload_stress_distribution.mean,
+                workload_std=remainder_cfg.initial_workload_stress_distribution.std,
+            )
+            personas_final = list(personas_final) + synth
+            if slot_overrides is not None:
+                slot_overrides = list(slot_overrides) + [{}] * remainder_count
+        try:
+            active_counts_q, window_warnings_q = _activity_counts_for_personas(
+                personas_final,
+                _req.total_rounds,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        personas_for_task = None
+        slot_for_task = None
+        if remainder_count > 0 or personas_override is not None:
+            personas_for_task = personas_final
+            slot_for_task = slot_overrides
+        agent_ids_for_audit = [f"{personas_final[i].persona_id}_{i:03d}" for i in range(len(personas_final))]
+
     run_warnings.extend(window_warnings_q)
 
-    personas_for_task = personas_final
-    slot_for_task = slot_overrides
-    roster_slot_indices_for_task = roster_slot_indices
-
-    agent_ids_for_audit = prepared_q.agent_ids
     known_agent_ids = frozenset(agent_ids_for_audit)
-
     net_parse = None
     neighbors_map: dict[str, frozenset[str]] | None = None
     degree_by_agent: dict[str, float] = {a: 0.0 for a in agent_ids_for_audit}
-    edges_for_neighbors = prepared_q.filtered_edges if prepared_q.filtered_edges is not None else network_edges_q
-    if edges_for_neighbors is not None:
-        if _req.network_csv and _req.network_csv.strip() and net_pre is not None:
-            net_parse = net_pre
-        degree_by_agent = degree_centrality(agent_ids_for_audit, edges_for_neighbors)
-        neighbors_map = undirected_neighbor_map(known_agent_ids, edges_for_neighbors)
+    if _req.network_csv and _req.network_csv.strip():
+        try:
+            if inclusion_mode and edges_for_neighbors is not None:
+                net_parse = net_pre
+                degree_by_agent = degree_centrality(agent_ids_for_audit, edges_for_neighbors)
+                neighbors_map = undirected_neighbor_map(known_agent_ids, edges_for_neighbors)
+            else:
+                net_parse = parse_network_csv(_req.network_csv.strip(), known_agent_ids=known_agent_ids)
+                run_warnings.extend(list(net_parse.warnings))
+                degree_by_agent = degree_centrality(agent_ids_for_audit, net_parse.edges)
+                neighbors_map = undirected_neighbor_map(known_agent_ids, net_parse.edges)
+                edges_for_neighbors = list(net_parse.edges)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+
+    if not inclusion_mode:
+        tier_list, tier_rationales = compute_fidelity_tiers(
+            sampling_strategy=_req.sampling_strategy,
+            scenario=scenario_cfg,
+            personas_for_run=personas_final,
+            roster_by_slot=roster_parse.by_slot if roster_parse else None,
+            agent_ids_in_order=agent_ids_for_audit if _req.sampling_strategy == "network_centrality" else None,
+            network_centrality_by_agent=degree_by_agent if _req.sampling_strategy == "network_centrality" else None,
+        )
+        sampling_audit = build_sampling_audit_extended(
+            sampling_strategy=_req.sampling_strategy,
+            tiers=tier_list,
+            rationales=tier_rationales,
+            agent_ids=agent_ids_for_audit,
+            scenario=scenario_cfg,
+            personas_for_run=personas_final,
+        )
 
     requested_vis = _req.visibility_policy.strip().lower()
     network_visibility_fallback = False
@@ -1375,10 +1494,7 @@ async def queue_simulation_run(
             "visibility_policy network_bounded requires network_csv; fell back to broadcast (ADR-002)."
         )
 
-    tier_list = prepared_q.tier_list
-    tier_rationales = prepared_q.tier_rationales
-    sampling_audit = prepared_q.sampling_audit
-    if _req.sampling_strategy == "network_centrality":
+    if _req.network_csv and _req.network_csv.strip():
         for row in sampling_audit.get("per_agent", []):
             if isinstance(row, dict):
                 aid = row.get("agent_id")
@@ -1573,7 +1689,6 @@ async def queue_simulation_run(
             if edges_for_neighbors
             else 0
         ),
-        "network_edges_dropped_inclusion": inclusion_network_edges_dropped or None,
         # Iteration 19: parallel LLM concurrency
         "preflight": preflight_est.to_snapshot(),
         "llm_concurrency_cap": llm_concurrency_cap,
@@ -1583,11 +1698,6 @@ async def queue_simulation_run(
         # Iteration 22: sampling strategy metadata (tiers do not change LLM behavior until Iter 23)
         "sampling_strategy": _req.sampling_strategy,
         "sampling_audit": sampling_audit,
-        "inclusion_size": _req.inclusion_size if is_inclusion_sampling_strategy(_req.sampling_strategy) else None,
-        "prompt_variant_id": prompt_variant_id,
-        **({"prompt_variant_sha256": prompt_variant_sha256} if prompt_variant_sha256 else {}),
-        **({"matrix": dict(_req.matrix)} if _req.matrix else {}),
-        **({"inclusion_draw": inclusion_draw_snap} if inclusion_draw_snap else {}),
         # Iteration 24: synthetic remainder + Tier-3 heuristic parameters
         "remainder_config": remainder_cfg.model_dump() if remainder_cfg else None,
         "synthetic_remainder_count": remainder_count,
@@ -1626,6 +1736,18 @@ async def queue_simulation_run(
             ),
         },
     }
+    if inclusion_mode and inclusion_draw_snap:
+        config_snapshot["inclusion_draw"] = inclusion_draw_snap
+        config_snapshot["inclusion_size"] = _req.inclusion_size
+        if inclusion_network_edges_dropped:
+            config_snapshot["network_edges_dropped_inclusion"] = inclusion_network_edges_dropped
+    if prompt_variant_id != "primary":
+        config_snapshot["prompt_variant_id"] = prompt_variant_id
+        if prompt_variant_sha256:
+            config_snapshot["prompt_variant_sha256"] = prompt_variant_sha256
+    if _req.matrix:
+        config_snapshot["matrix"] = dict(_req.matrix)
+
     if _req.convergence_threshold is not None:
         config_snapshot["convergence_threshold"] = _req.convergence_threshold
         config_snapshot["convergence_patience"] = _req.convergence_patience
@@ -1802,6 +1924,7 @@ async def queue_simulation_run(
             slot_overrides=slot_for_task,
             roster_slot_indices=roster_slot_indices_for_task,
             system_framing_override=prompt_framing_override,
+            allow_empty_active_rounds=inclusion_mode,
             scenario_config=scenario_cfg,
             simulation_mode=_req.simulation_mode,
             speakers_per_round=_req.speakers_per_round,

@@ -8,6 +8,11 @@ prompt_variants:
   p1: |
     Alternate framing line for variant p1 (synthetic demo only).
     Prompt version: v1.
+roster_windows:
+  absence_notice_scope: all_inactive
+  handover_template: |
+    You are joining this group from round {join_round} of {total_rounds}.
+    Role: {role}. This round's scheduled activity: {join_policy_event}
 
 context:
   site_label: test-label-a

@@ -738,6 +738,7 @@ async def run_simulation_task(
     slot_overrides: list[dict[str, Any]] | None = None,
     roster_slot_indices: list[int] | None = None,
     system_framing_override: str | None = None,
+    allow_empty_active_rounds: bool = False,
     scenario_config: ScenarioConfig | None = None,
     simulation_mode: str = "full_round_robin",
     speakers_per_round: int = 2,
@@ -808,10 +809,14 @@ async def run_simulation_task(
         if personas_for_run is not None
         else build_personas_for_agent_limit(scenario, agent_limit, None)
     )
-    if personas_for_run is None and len(personas) != agent_limit:
-        raise ValueError(f"personas_for_run length {len(personas)} != agent_limit {agent_limit}")
-    if len(personas) > agent_limit:
-        raise ValueError(f"personas_for_run length {len(personas)} exceeds agent_limit {agent_limit}")
+    if personas_for_run is None:
+        if len(personas) != agent_limit:
+            raise ValueError(f"personas_for_run length {len(personas)} != agent_limit {agent_limit}")
+    else:
+        if len(personas) > agent_limit:
+            raise ValueError(f"personas_for_run length {len(personas)} exceeds agent_limit {agent_limit}")
+        if roster_slot_indices is None and len(personas) != agent_limit:
+            raise ValueError(f"personas_for_run length {len(personas)} != agent_limit {agent_limit}")
     agents = _build_agent_instances(
         scenario,
         personas,
@@ -825,6 +830,7 @@ async def run_simulation_task(
         agent_ids_ordered,
         personas,
         total_rounds,
+        allow_empty_active_rounds=allow_empty_active_rounds,
     )
     roster_windowing = windowing_active(activity_windows, total_rounds)
     roster_windows_cfg = scenario.roster_windows
