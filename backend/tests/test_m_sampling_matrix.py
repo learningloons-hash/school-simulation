@@ -150,14 +150,37 @@ def _expected_preflight(c, case, cell, replicate_id) -> float:
 # M1 — validation errors: each reported, nothing runs
 # ---------------------------------------------------------------------------
 
+# Each entry: (regex matching the runner's descriptive error, naming the offending cell/field; mutation).
+# Cell ids such as ``bad_horizon`` are only labels — the runner names cells by index (``cells[i]``).
 M1_CASES = {
-    "horizon_ne_case": ("bad_horizon", lambda m: m["cells"].append(_census("bad_horizon", total_rounds=10))),
-    "convergence_not_null": ("convergence_threshold", lambda m: m["invariants"].update(convergence_threshold=0.05)),
-    "invariant_override": ("bad_override", lambda m: m["cells"].append(_census("bad_override", turn_order_policy="round_robin"))),
-    "deny_listed_replicate": ("42", lambda m: m.__setitem__("replicate_ids", [9101, 42])),
-    "duplicate_replicate": ("9199", lambda m: m.__setitem__("replicate_ids", [9101, 9199, 9199])),
-    "paraphrase_on_non_census": ("bad_para", lambda m: m["cells"].append(_incl("bad_para", prompt_variant_id="p1"))),
-    "inclusion_on_single_author": ("bad_sa_incl", lambda m: m["cells"].append(_incl("bad_sa_incl", run_arm="single_author_baseline"))),
+    "horizon_ne_case": (
+        r"cells\[\d+\] total_rounds must equal case horizon",
+        lambda m: m["cells"].append(_census("bad_horizon", total_rounds=10)),
+    ),
+    "convergence_not_null": (
+        r"invariants\.convergence_threshold must be null",
+        lambda m: m["invariants"].update(convergence_threshold=0.05),
+    ),
+    "invariant_override": (
+        r"cells\[\d+\] overrides invariant turn_order_policy",
+        lambda m: m["cells"].append(_census("bad_override", turn_order_policy="round_robin")),
+    ),
+    "deny_listed_replicate": (
+        r"replicate_id 42 is deny-listed",
+        lambda m: m.__setitem__("replicate_ids", [9101, 42]),
+    ),
+    "duplicate_replicate": (
+        r"duplicate replicate_id 9199",
+        lambda m: m.__setitem__("replicate_ids", [9101, 9199, 9199]),
+    ),
+    "paraphrase_on_non_census": (
+        r"cells\[\d+\] paraphrase requires full_census",
+        lambda m: m["cells"].append(_incl("bad_para", prompt_variant_id="p1")),
+    ),
+    "inclusion_on_single_author": (
+        r"cells\[\d+\] inclusion strategy requires simulation arm",
+        lambda m: m["cells"].append(_incl("bad_sa_incl", run_arm="single_author_baseline")),
+    ),
 }
 
 
@@ -173,7 +196,7 @@ def _m1_doc(tmp_path, case):
 @pytest.mark.parametrize("kind", sorted(M1_CASES))
 def test_M1_validation_error_reported_and_nothing_runs(monkeypatch, tmp_path, kind):
     _paid_setup(monkeypatch)
-    token, mutate = M1_CASES[kind]
+    pattern, mutate = M1_CASES[kind]
     with api_client() as c:
         case = _small_case(c, tmp_path)
     doc = _m1_doc(tmp_path, case)
@@ -182,7 +205,7 @@ def test_M1_validation_error_reported_and_nothing_runs(monkeypatch, tmp_path, ki
     before = ledger_counts()
     r = _dry(path)
     assert r.code == 1, f"{kind}: exit {r.code} (want 1 = validation error)\n{r.text[:1500]}"
-    assert token in r.text, f"{kind}: error does not name {token!r}\n{r.text[:1500]}"
+    assert re.search(pattern, r.text), f"{kind}: error does not match {pattern!r}\n{r.text[:1500]}"
     rx = _execute(path, "0" * 64)
     assert rx.code != 0, f"{kind}: execute accepted an invalid matrix"
     _nothing_ran(before)
@@ -200,7 +223,7 @@ def test_M1_all_errors_listed_together(monkeypatch, tmp_path):
     before = ledger_counts()
     r = _dry(path)
     assert r.code == 1, r.text[:1500]
-    missing = [tok for tok, _ in M1_CASES.values() if tok not in r.text]
+    missing = [pat for pat, _ in M1_CASES.values() if not re.search(pat, r.text)]
     assert not missing, f"not every validation error is listed; missing {missing}\n{r.text[:2000]}"
     _nothing_ran(before)
 
@@ -233,7 +256,14 @@ def test_M2_prereg_shaped_matrix_expands_to_52_anthropic_runs_plus_unpriced_open
     sm = study_matrix_module()
     load = first_attr(sm, ("load_matrix", "load_matrix_file", "load"))
     expand = first_attr(sm, ("expand_matrix", "expand_runs", "expand"))
-    runs = list(expand(load(path)))
+    # Public API: expand_matrix(doc, *, repo_root=None, sqlite_path=None) -> (runs, errors).
+    # Fixture scenarios live in the test app DB (SQLITE_PATH, set by ms_env).
+    res = expand(load(path), sqlite_path=os.environ["SQLITE_PATH"])
+    if isinstance(res, tuple) and len(res) == 2 and isinstance(res[1], list):
+        runs, errors = list(res[0]), res[1]
+        assert not errors, f"pre-reg-shaped matrix failed validation: {errors}"
+    else:
+        runs = list(res)
     openai = [r for r in runs if str(get(r, "cell_id")).startswith("rq2_openai")]
     anthropic = [r for r in runs if r not in openai]
     assert len(anthropic) == 52, f"{len(anthropic)} Anthropic runs (want 52)"
