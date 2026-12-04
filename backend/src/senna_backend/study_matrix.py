@@ -267,6 +267,13 @@ def validate_matrix_doc(
     return errors
 
 
+def resolved_agent_limit_for_case(case: dict[str, Any], cfg: ScenarioConfig) -> int:
+    """Match experiment / API default: explicit case agent_limit, else full resolved roster."""
+    if "agent_limit" in case and case.get("agent_limit") is not None:
+        return int(case["agent_limit"])
+    return len(cfg.personas)
+
+
 def _personas_for_case(
     case: dict[str, Any],
     repo_root: Path,
@@ -279,7 +286,7 @@ def _personas_for_case(
         repo_root=repo_root,
         sqlite_path=sqlite_path,
     )
-    limit = int(case.get("agent_limit", len(cfg.personas)))
+    limit = resolved_agent_limit_for_case(case, cfg)
     return cfg, list(cfg.personas[:limit])
 
 
@@ -368,7 +375,13 @@ def expand_matrix(
         if net_raw:
             p = Path(str(net_raw))
             net_path = str(p if p.is_absolute() else (repo_root / p))
-        agent_limit = int(case.get("agent_limit", 19))
+        _resolved_case, scenario_src = resolve_scenario_config(
+            scenario_id,
+            scenario_yaml_path=str(yaml_path) if yaml_path else None,
+            repo_root=repo_root,
+            sqlite_path=sqlite_path,
+        )
+        agent_limit = resolved_agent_limit_for_case(case, _resolved_case)
         reps_sel = reps
         raw_reps = cell.get("replicates")
         if raw_reps != "all":
@@ -380,12 +393,6 @@ def expand_matrix(
         arm = str(cell.get("run_arm", "simulation"))
         profile = str(cell.get("model_profile_id", default_profile))
         pricing = _pricing_status_for_profile(profile, settings=settings)
-        _resolved_case, scenario_src = resolve_scenario_config(
-            scenario_id,
-            scenario_yaml_path=str(yaml_path) if yaml_path else None,
-            repo_root=repo_root,
-            sqlite_path=sqlite_path,
-        )
         for rid in reps_sel:
             windows_sha = _windows_sha_for_cell(
                 case=case,
