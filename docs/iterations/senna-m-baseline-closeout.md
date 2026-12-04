@@ -4,7 +4,7 @@
 
 - Branch: `m-baseline-single-author`
 - PR: https://github.com/learningloons-hash/school-simulation/pull/22
-- Head SHA: `b9f69db`
+- Head SHA: `061be6c`
 
 ## Part A
 
