@@ -191,6 +191,15 @@ def evaluate_spend_guard(
         pricing_keys=pricing_keys,
     )
     fx = budget.fx_sgd_per_usd if budget is not None else None
+    hard_stop_caps: list[int] = [hard_stop_micro]
+    if spend_cap_sgd is not None and fx is not None and float(fx) > 0:
+        hard_stop_caps.append(floor_micro_usd_from_sgd(float(spend_cap_sgd), float(fx)))
+    if ledger_ok and fx is not None and float(fx) > 0:
+        totals = ledger.derived_totals()
+        if totals.get("initialized"):
+            hard_stop_caps.append(int(totals["cap_usd_micro"]))
+            hard_stop_caps.append(int(totals["abs_cap_usd_micro"]))
+    hard_stop_micro = min(hard_stop_caps)
     if (
         spend_cap_sgd is not None
         and fx is not None

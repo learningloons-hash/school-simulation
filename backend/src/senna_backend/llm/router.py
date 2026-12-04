@@ -187,14 +187,9 @@ async def llm_complete(
     adhoc_meter: AdhocSpendMeter | None = None
     if paid and meter is None:
         ledger = SpendLedger(default_ledger_path(settings))
-        guard_enforced = ledger.file_exists_initialized() or bool(
-            os.environ.get("SENNA_SPEND_LEDGER_PATH", "").strip()
-        )
         adhoc_label = adhoc_paid_allowed()
-        if guard_enforced and not adhoc_label:
+        if not adhoc_label:
             refuse_adhoc_paid_call()
-        if not guard_enforced:
-            adhoc_label = None
         if adhoc_label:
             adhoc_reasons: list[SpendReason] = []
             if not ledger.file_exists_initialized():

@@ -9,8 +9,15 @@ from contextvars import ContextVar
 from typing import Any
 
 from senna_backend.simulation.economics import estimate_cost_usd, price_map_date_for_key, resolve_billing_provider_key
-from senna_backend.spend.errors import SpendGuardHalt
-from senna_backend.spend.ledger import SpendLedger, ceil_micro_usd, default_ledger_path, micro_to_usd, usd_to_micro
+from senna_backend.spend.errors import SpendGuardHalt, SpendGuardRefused, SpendReason
+from senna_backend.spend.ledger import (
+    SpendLedger,
+    ceil_micro_usd,
+    default_ledger_path,
+    floor_micro_usd_from_sgd,
+    micro_to_usd,
+    usd_to_micro,
+)
 
 # Conservative bound: at most one token per two characters (documented assumption, M5 §7.2).
 INPUT_CHARS_PER_TOKEN = 2
@@ -174,8 +181,67 @@ class AdhocSpendMeter:
         self.study_label = study_label
         self.fx_sgd_per_usd = fx_sgd_per_usd
 
-    async def before_call(self, **_kwargs: Any) -> None:
-        return
+    def _worst_case_micro(
+        self,
+        *,
+        system_text: str,
+        user_text: str,
+        wire_max_tokens: int,
+        pricing_key: str,
+    ) -> int:
+        from senna_backend.simulation.economics import _per_mtok_rates
+
+        chars = len(system_text or "") + len(user_text or "")
+        import math
+
+        input_tokens = max(1, math.ceil(chars / INPUT_CHARS_PER_TOKEN))
+        din, dout = _per_mtok_rates(pricing_key)
+        input_usd = (input_tokens / 1_000_000.0) * din
+        output_usd = (wire_max_tokens / 1_000_000.0) * dout
+        return ceil_micro_usd(input_usd + output_usd)
+
+    def _remaining_budget_micro(self) -> int:
+        totals = self.ledger.derived_totals()
+        if not totals.get("initialized"):
+            return 0
+        remaining = int(totals.get("remaining_usd_micro") or 0)
+        label_cap = self.ledger.get_label_cap_sgd(self.study_label)
+        if label_cap is None:
+            return remaining
+        lt = totals.get("label_totals", {}).get(
+            self.study_label, {"spent_usd": 0.0, "open_usd": 0.0}
+        )
+        label_used = usd_to_micro(float(lt["spent_usd"])) + usd_to_micro(float(lt["open_usd"]))
+        label_cap_micro = floor_micro_usd_from_sgd(label_cap, self.fx_sgd_per_usd)
+        return min(remaining, max(0, label_cap_micro - label_used))
+
+    async def before_call(
+        self,
+        *,
+        system_text: str,
+        user_text: str,
+        wire_max_tokens: int,
+        pricing_key: str,
+        **_kwargs: Any,
+    ) -> None:
+        worst = self._worst_case_micro(
+            system_text=system_text,
+            user_text=user_text,
+            wire_max_tokens=wire_max_tokens,
+            pricing_key=pricing_key,
+        )
+        remaining = self._remaining_budget_micro()
+        if worst > remaining:
+            raise SpendGuardRefused.from_verdict(
+                {"allowed": False},
+                [
+                    SpendReason(
+                        "cap_exceeded",
+                        f"Ad-hoc call worst-case {micro_to_usd(worst):.6f} USD exceeds "
+                        f"remaining budget {micro_to_usd(remaining):.6f} USD.",
+                    )
+                ],
+            )
 
     async def after_call(
         self,

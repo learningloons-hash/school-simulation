@@ -409,13 +409,17 @@ class SpendLedger:
             reasons.append(
                 {"code": "ledger_unavailable", "message": "Spend ledger is missing or not initialised."}
             )
-            return False, {}, reasons
-        if budget.fx_sgd_per_usd is None:
-            reasons.append({"code": "fx_not_pinned", "message": "FX rate is not pinned on the spend ledger."})
+            seen_precheck: set[str] = {r["code"] for r in reasons}
+            for run in runs:
+                for er in run.get("_precheck_reasons") or []:
+                    if er["code"] not in seen_precheck:
+                        seen_precheck.add(er["code"])
+                        reasons.append(er)
             return False, {}, reasons
 
         totals = self.derived_totals()
-        fx = float(budget.fx_sgd_per_usd)
+        fx_raw = budget.fx_sgd_per_usd
+        fx: float | None = float(fx_raw) if fx_raw is not None else None
         request_reserve = sum(int(r["reserve_usd_micro"]) for r in runs)
 
         conn = sqlite3.connect(self.path, timeout=30.0)
@@ -431,8 +435,8 @@ class SpendLedger:
             spent_micro = int(spent_cur.fetchone()[0])
             open_map = self._open_reservations(conn)
             open_micro = sum(open_map.values())
-            cap_usd_micro = totals["cap_usd_micro"]
-            abs_cap_usd_micro = totals["abs_cap_usd_micro"]
+            cap_usd_micro = int(totals.get("cap_usd_micro") or 0)
+            abs_cap_usd_micro = int(totals.get("abs_cap_usd_micro") or 0)
             remaining_before = cap_usd_micro - spent_micro - open_micro
 
             verdict_base = {
@@ -442,10 +446,15 @@ class SpendLedger:
                 "remaining_usd_before": micro_to_usd(remaining_before),
                 "remaining_usd_after": micro_to_usd(remaining_before - request_reserve),
                 "cap_usd_effective": micro_to_usd(cap_usd_micro),
-                "cap_sgd_effective": totals["cap_sgd_effective"],
+                "cap_sgd_effective": totals.get("cap_sgd_effective"),
                 "fx_sgd_per_usd": fx,
                 "run_overrun_margin": budget.run_overrun_margin,
             }
+
+            if fx is None:
+                reasons.append(
+                    {"code": "fx_not_pinned", "message": "FX rate is not pinned on the spend ledger."}
+                )
 
             study_label = runs[0].get("study_label") if runs else None
             if study_label:
@@ -476,7 +485,12 @@ class SpendLedger:
                 )
 
             batch_cap_sgd = runs[0].get("spend_cap_sgd") if runs else None
-            if batch_cap_sgd is not None and "batch_cap_exceeded" not in bypass_codes:
+            if (
+                batch_cap_sgd is not None
+                and fx is not None
+                and fx > 0
+                and "batch_cap_exceeded" not in bypass_codes
+            ):
                 cap_micro = floor_micro_usd_from_sgd(float(batch_cap_sgd), fx)
                 reserve_to_check = request_reserve if len(runs) > 1 else int(runs[0]["reserve_usd_micro"])
                 if reserve_to_check > cap_micro:
@@ -497,7 +511,7 @@ class SpendLedger:
                     label_batch_add[str(lbl)] = label_batch_add.get(str(lbl), 0) + int(
                         run["reserve_usd_micro"]
                     )
-            if "label_cap_exceeded" not in bypass_codes:
+            if "label_cap_exceeded" not in bypass_codes and fx is not None and fx > 0:
                 for lbl, batch_add in label_batch_add.items():
                     label_cap = self.get_label_cap_sgd(lbl)
                     if label_cap is None:
