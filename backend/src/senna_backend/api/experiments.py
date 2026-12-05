@@ -28,7 +28,13 @@ from senna_backend.api.simulations import (
     queue_simulation_run,
     wait_for_simulation_terminal,
 )
-from senna_backend.llm.model_profiles import resolve_run_llm_provider, resolve_run_profiles, run_openai_compatible_api_key
+from senna_backend.llm.model_profiles import (
+    SELECTABLE_PROFILE_IDS,
+    resolve_run_llm_provider,
+    resolve_run_profiles,
+    run_openai_compatible_api_key,
+)
+from senna_backend.simulation.inclusion_sampling import is_inclusion_sampling_strategy
 from senna_backend.spend.errors import SpendGuardRefused
 from senna_backend.spend.guard import (
     collect_pricing_keys_for_run,
@@ -81,6 +87,16 @@ class ExperimentRunStep(BaseModel):
     roster_csv: str | None = Field(default=None, max_length=500_000)
     population_csv: str | None = Field(default=None, max_length=500_000)
     population_sample_mode: str | None = None
+    random_seed: int | None = None
+    model_profile_id: str | None = None
+    run_arm: str | None = None
+    inclusion_size: int | None = Field(default=None, ge=1, le=300)
+    prompt_variant_id: str | None = None
+    matrix_cell_id: str | None = Field(default=None, max_length=128)
+    matrix: dict[str, Any] | None = Field(
+        default=None,
+        description="Full study-matrix block copied to config_snapshot.matrix for this child run.",
+    )
 
     @field_validator("sampling_strategy")
     @classmethod
@@ -126,7 +142,21 @@ class ExperimentCreateRequest(BaseModel):
     study_label: str | None = Field(default=None, max_length=64)
     spend_cap_sgd: float | None = Field(default=None, gt=0.0)
     spend_override_reason: str | None = Field(default=None, max_length=512)
+    model_profile_id: str | None = Field(
+        default=None,
+        description="Default model profile for child runs (M5 D11); per-step override allowed.",
+    )
     runs: list[ExperimentRunStep] = Field(..., min_length=1, max_length=16)
+
+    @field_validator("model_profile_id")
+    @classmethod
+    def _model_profile(cls, v: str | None) -> str | None:
+        if v is None or not str(v).strip():
+            return None
+        s = str(v).strip()
+        if s not in SELECTABLE_PROFILE_IDS:
+            raise ValueError(f"model_profile_id must be one of: {sorted(SELECTABLE_PROFILE_IDS)}; got {s!r}")
+        return s
 
     @field_validator("study_label")
     @classmethod
@@ -205,7 +235,12 @@ def _series_key_for_link(
 def _merge_to_simulation_request(exp: ExperimentCreateRequest, step: ExperimentRunStep) -> SimulationRunRequest:
     base = exp.model_dump(exclude={"name", "runs"})
     over = step.model_dump(exclude={"label"}, exclude_none=True)
+    cell_id = over.pop("matrix_cell_id", None)
     merged = {**base, **over}
+    if cell_id:
+        matrix = dict(merged.get("matrix") or {})
+        matrix["cell_id"] = cell_id
+        merged["matrix"] = matrix
     return SimulationRunRequest.model_validate(merged)
 
 
@@ -478,7 +513,7 @@ async def create_experiment_endpoint(body: ExperimentCreateRequest) -> Experimen
                 sqlite_path=settings.sqlite_path,
                 simulation_id=resp.id,
                 poll_interval=0.05,
-                timeout_seconds=900.0,
+                timeout_seconds=settings.senna_experiment_child_timeout_seconds,
             )
         await set_experiment_status(settings.sqlite_path, experiment_id=exp_id, status="completed")
     except Exception as exc:

@@ -39,6 +39,8 @@ def scenario_config_to_document(cfg: ScenarioConfig) -> dict[str, Any]:
             d["absence_reason"] = p.absence_reason
         if p.window_basis:
             d["window_basis"] = p.window_basis
+        if p.formal_role_holder:
+            d["formal_role_holder"] = True
         personas.append(d)
     out: dict[str, Any] = {
         "scenario_id": cfg.scenario_id,
@@ -63,4 +65,10 @@ def scenario_config_to_document(cfg: ScenarioConfig) -> dict[str, Any]:
         if cfg.roster_windows.handover_template:
             rw["handover_template"] = cfg.roster_windows.handover_template
         out["roster_windows"] = rw
+    if cfg.likert_self_report_enabled:
+        out["likert_self_report_enabled"] = True
+    if cfg.likert_anchor_labels:
+        out["likert_anchor_labels"] = {k: list(v) for k, v in cfg.likert_anchor_labels.items()}
+    if cfg.prompt_variants:
+        out["prompt_variants"] = dict(cfg.prompt_variants)
     return out

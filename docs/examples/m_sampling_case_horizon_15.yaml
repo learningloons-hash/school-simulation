@@ -1,0 +1,32 @@
+scenario_id: msamp_case_horizon_15
+name: M-Sampling synthetic horizon-15 case (9 actors)
+likert_self_report_enabled: true
+likert_anchor_labels:
+  alignment: [a1,a2,a3,a4,a5,a6]
+  readiness: [r1,r2,r3,r4,r5,r6]
+prompt_variants:
+  p1: |
+    Synthetic paraphrase variant p1 for horizon-15 census cells (demo only).
+  p2: |
+    Synthetic paraphrase variant p2 for horizon-15 census cells (demo only).
+roster_windows:
+  absence_notice_scope: all_inactive
+  handover_template: |
+    You are joining this group from round {join_round} of {total_rounds}.
+    Role: {role}. Scheduled activity: {join_policy_event}
+context:
+  site_label: synth-label-15
+policy_events:
+  1: Synthetic briefing 1.
+  2: Synthetic briefing 2.
+  15: Synthetic closing briefing.
+personas:
+  - {persona_id: synth_00, role: lead_role, name: Synth 00, role_level: 1, style_cues: brief, beliefs: {stance_idx: 0}, formal_role_holder: true, active_from_round: 1, active_until_round: 15, window_basis: synth-15}
+  - {persona_id: synth_01, role: staff_role, name: Synth 01, role_level: 2, style_cues: brief, beliefs: {stance_idx: 1}, active_from_round: 1, active_until_round: 15, window_basis: synth-15}
+  - {persona_id: synth_02, role: staff_role, name: Synth 02, role_level: 3, style_cues: brief, beliefs: {stance_idx: 2}, active_from_round: 1, active_until_round: 15, window_basis: synth-15}
+  - {persona_id: synth_03, role: staff_role, name: Synth 03, role_level: 4, style_cues: brief, beliefs: {stance_idx: 3}, active_from_round: 1, active_until_round: 15, window_basis: synth-15}
+  - {persona_id: synth_04, role: analyst_role, name: Synth 04, role_level: 2, style_cues: brief, beliefs: {stance_idx: 4}, formal_role_holder: true, active_from_round: 1, active_until_round: 15, window_basis: synth-15}
+  - {persona_id: synth_05, role: analyst_role, name: Synth 05, role_level: 3, style_cues: brief, beliefs: {stance_idx: 5}, active_from_round: 1, active_until_round: 15, window_basis: synth-15}
+  - {persona_id: synth_06, role: analyst_role, name: Synth 06, role_level: 4, style_cues: brief, beliefs: {stance_idx: 6}, active_from_round: 1, active_until_round: 15, window_basis: synth-15}
+  - {persona_id: synth_07, role: liaison_role, name: Synth 07, role_level: 2, style_cues: brief, beliefs: {stance_idx: 7}, formal_role_holder: true, active_from_round: 1, active_until_round: 15, window_basis: synth-15}
+  - {persona_id: synth_08, role: liaison_role, name: Synth 08, role_level: 3, style_cues: brief, beliefs: {stance_idx: 8}, active_from_round: 1, active_until_round: 15, window_basis: synth-15}

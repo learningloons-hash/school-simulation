@@ -96,6 +96,8 @@ class Settings(BaseSettings):
     transcript_dir: str = "./data/transcripts"
     # Non-simulation LLM calls (analyze, agent plan, scenario tools, rubric judge).
     llm_request_log_dir: str = "./data/llm_requests"
+    # M-SAMPLING / M5: experiment child wait timeout (seconds).
+    senna_experiment_child_timeout_seconds: float = 900.0
 
     @field_validator("llm_provider", mode="before")
     @classmethod

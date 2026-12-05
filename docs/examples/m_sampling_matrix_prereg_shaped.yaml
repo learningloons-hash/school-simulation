@@ -1,0 +1,42 @@
+matrix_id: msamp-prereg-shaped-synthetic-v1
+model_profile_id: anthropic_sonnet_5_5
+tenure_draw_id: synth-tenure-draw-7-5-4-a
+replicate_ids: [9201, 9202, 9203, 9204, 9205, 9206]
+deny_replicate_ids_file: null
+invariants:
+  convergence_threshold: null
+  likert_self_report_enabled: true
+  importance_scoring_enabled: false
+  weighted_retrieval_enabled: false
+  reflection_enabled: false
+  turn_order_policy: hierarchical
+  visibility_policy: network_bounded
+  simulation_mode: full_round_robin
+cases:
+  case_horizon_15:
+    scenario_id: msamp_case_horizon_15
+    scenario_yaml_path: docs/examples/m_sampling_case_horizon_15.yaml
+    horizon: 15
+    agent_limit: 9
+    network_csv_path: null
+  case_horizon_20:
+    scenario_id: m_sampling_demo
+    scenario_yaml_path: docs/examples/m_sampling_demo_scenario.yaml
+    horizon: 20
+    agent_limit: 19
+    network_csv_path: docs/examples/m_sampling_demo_network.csv
+cells:
+  - {cell_id: rq1_census, case: case_horizon_15, run_arm: simulation, sampling_strategy: full_census, replicates: all}
+  - {cell_id: rq1_single_author, case: case_horizon_15, run_arm: single_author_baseline, sampling_strategy: full_census, replicates: all}
+  - {cell_id: rq2_census, case: case_horizon_20, run_arm: simulation, sampling_strategy: full_census, replicates: all}
+  - {cell_id: rq2_single_author, case: case_horizon_20, run_arm: single_author_baseline, sampling_strategy: full_census, replicates: all}
+  - {cell_id: rq2_hybrid_check, case: case_horizon_20, run_arm: simulation, sampling_strategy: hybrid_core_remainder, replicates: [0, 1]}
+  - {cell_id: rq2_role_stratified, case: case_horizon_20, run_arm: simulation, sampling_strategy: role_stratified_inclusion, inclusion_size: 10, replicates: all}
+  - {cell_id: rq2_network_priority, case: case_horizon_20, run_arm: simulation, sampling_strategy: network_priority, inclusion_size: 10, replicates: all}
+  - {cell_id: rq2_random_inclusion, case: case_horizon_20, run_arm: simulation, sampling_strategy: random_inclusion, inclusion_size: 10, replicates: all}
+  - {cell_id: rq1_paraphrase_p1, case: case_horizon_15, run_arm: simulation, sampling_strategy: full_census, prompt_variant_id: p1, replicates: [0, 1]}
+  - {cell_id: rq1_paraphrase_p2, case: case_horizon_15, run_arm: simulation, sampling_strategy: full_census, prompt_variant_id: p2, replicates: [2, 3]}
+  - {cell_id: rq2_paraphrase_p1, case: case_horizon_20, run_arm: simulation, sampling_strategy: full_census, prompt_variant_id: p1, replicates: [0, 1]}
+  - {cell_id: rq2_paraphrase_p2, case: case_horizon_20, run_arm: simulation, sampling_strategy: full_census, prompt_variant_id: p2, replicates: [2, 3]}
+  - {cell_id: rq2_openai_census, case: case_horizon_20, run_arm: simulation, sampling_strategy: full_census, model_profile_id: openai_default, replicates: [0, 1, 2]}
+  - {cell_id: rq2_openai_single_author, case: case_horizon_20, run_arm: single_author_baseline, sampling_strategy: full_census, model_profile_id: openai_default, replicates: [3, 4, 5]}

@@ -29,7 +29,7 @@ import zipfile
 from typing import Any
 
 # Single source of truth for GET /simulations/{id}/export.json and GET /capabilities.
-EXPORT_VERSION = "16"
+EXPORT_VERSION = "17"
 
 
 def compute_cohort_summary(snapshots: list[dict]) -> list[dict]:

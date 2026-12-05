@@ -102,6 +102,8 @@ def resolve_activity_windows(
     agent_ids: list[str],
     personas: list[PersonaTemplate],
     total_rounds: int,
+    *,
+    allow_empty_active_rounds: bool = False,
 ) -> tuple[dict[str, ActivityWindow], list[str]]:
     if len(agent_ids) != len(personas):
         raise ValueError("agent_ids and personas length mismatch")
@@ -127,10 +129,43 @@ def resolve_activity_windows(
                 warnings.append(
                     f"activity window for {aid}: absence_reason set but actor is active every round",
                 )
-    for r in range(1, rounds + 1):
-        if not any(is_active(w, r) for w in windows.values()):
-            raise ValueError(f"round {r} has no active agents")
+    if not allow_empty_active_rounds:
+        for r in range(1, rounds + 1):
+            if not any(is_active(w, r) for w in windows.values()):
+                raise ValueError(f"round {r} has no active agents")
     return windows, warnings
+
+
+def activity_windows_table_sha256(
+    agent_ids: list[str],
+    personas: list[PersonaTemplate],
+    total_rounds: int,
+    *,
+    allow_empty_active_rounds: bool = False,
+) -> str:
+    """Canonical hash of resolved activity windows (M-SAMPLING matrix field)."""
+    import hashlib
+    import json
+
+    windows, _ = resolve_activity_windows(
+        agent_ids,
+        personas,
+        total_rounds,
+        allow_empty_active_rounds=allow_empty_active_rounds,
+    )
+    rows = [
+        {
+            "agent_id": aid,
+            "active_from_round": windows[aid].active_from_round,
+            "active_until_round": windows[aid].active_until_round,
+            "absence_reason": windows[aid].absence_reason,
+            "window_basis": windows[aid].window_basis,
+        }
+        for aid in agent_ids
+        if aid in windows
+    ]
+    payload = json.dumps(rows, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def windowing_active(windows: dict[str, ActivityWindow], total_rounds: int) -> bool:

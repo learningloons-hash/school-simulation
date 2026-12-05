@@ -1,0 +1,1764 @@
+{
+ "_generated_from": "main @ afb91d7 (msampling-golden worktree)",
+ "_senna_backend": "afb91d7",
+ "full_census": {
+  "sampling_audit": {
+   "per_agent": [
+    {
+     "agent_id": "ms_alder_000",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Lead",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_bracken_001",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Coordinator",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_cobalt_002",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Coordinator",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_dunlin_003",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Mentor",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_egret_004",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Mentor",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_fennel_005",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Mentor",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_garnet_006",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_heron_007",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_indigo_008",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_juniper_009",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_kestrel_010",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_larch_011",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_marram_012",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_nettle_013",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_osprey_014",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_plover_015",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_quartz_016",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_rowan_017",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_sorrel_018",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "full_census: all agents Tier 1 (metadata; execution unchanged until Iter 23)",
+     "role": "Staff Member",
+     "tier": 1
+    }
+   ],
+   "sampling_strategy": "full_census",
+   "scenario_roles_not_represented": [],
+   "scenario_roles_ordered": [
+    "Lead",
+    "Coordinator",
+    "Mentor",
+    "Staff Member"
+   ],
+   "tier_counts": {
+    "1": 19,
+    "2": 0,
+    "3": 0
+   }
+  },
+  "speaking_order": [
+   [
+    1,
+    1,
+    "ms_alder_000",
+    "broadcast",
+    null
+   ],
+   [
+    1,
+    2,
+    "ms_bracken_001",
+    "reply",
+    "ms_alder_000"
+   ],
+   [
+    1,
+    3,
+    "ms_cobalt_002",
+    "reply",
+    "ms_bracken_001"
+   ],
+   [
+    1,
+    4,
+    "ms_dunlin_003",
+    "reply",
+    "ms_cobalt_002"
+   ],
+   [
+    1,
+    5,
+    "ms_egret_004",
+    "reply",
+    "ms_dunlin_003"
+   ],
+   [
+    1,
+    6,
+    "ms_fennel_005",
+    "reply",
+    "ms_egret_004"
+   ],
+   [
+    1,
+    7,
+    "ms_garnet_006",
+    "reply",
+    "ms_fennel_005"
+   ],
+   [
+    1,
+    8,
+    "ms_heron_007",
+    "reply",
+    "ms_garnet_006"
+   ],
+   [
+    1,
+    9,
+    "ms_indigo_008",
+    "reply",
+    "ms_heron_007"
+   ],
+   [
+    1,
+    10,
+    "ms_juniper_009",
+    "reply",
+    "ms_indigo_008"
+   ],
+   [
+    1,
+    11,
+    "ms_kestrel_010",
+    "reply",
+    "ms_juniper_009"
+   ],
+   [
+    1,
+    12,
+    "ms_larch_011",
+    "reply",
+    "ms_kestrel_010"
+   ],
+   [
+    1,
+    13,
+    "ms_marram_012",
+    "reply",
+    "ms_larch_011"
+   ],
+   [
+    1,
+    14,
+    "ms_nettle_013",
+    "reply",
+    "ms_marram_012"
+   ],
+   [
+    1,
+    15,
+    "ms_osprey_014",
+    "reply",
+    "ms_nettle_013"
+   ],
+   [
+    1,
+    16,
+    "ms_plover_015",
+    "reply",
+    "ms_osprey_014"
+   ],
+   [
+    1,
+    17,
+    "ms_quartz_016",
+    "reply",
+    "ms_plover_015"
+   ],
+   [
+    1,
+    18,
+    "ms_rowan_017",
+    "reply",
+    "ms_quartz_016"
+   ],
+   [
+    1,
+    19,
+    "ms_sorrel_018",
+    "meeting_note",
+    null
+   ],
+   [
+    2,
+    1,
+    "ms_alder_000",
+    "broadcast",
+    null
+   ],
+   [
+    2,
+    2,
+    "ms_bracken_001",
+    "reply",
+    "ms_alder_000"
+   ],
+   [
+    2,
+    3,
+    "ms_cobalt_002",
+    "reply",
+    "ms_bracken_001"
+   ],
+   [
+    2,
+    4,
+    "ms_dunlin_003",
+    "reply",
+    "ms_cobalt_002"
+   ],
+   [
+    2,
+    5,
+    "ms_egret_004",
+    "reply",
+    "ms_dunlin_003"
+   ],
+   [
+    2,
+    6,
+    "ms_fennel_005",
+    "reply",
+    "ms_egret_004"
+   ],
+   [
+    2,
+    7,
+    "ms_garnet_006",
+    "reply",
+    "ms_fennel_005"
+   ],
+   [
+    2,
+    8,
+    "ms_heron_007",
+    "reply",
+    "ms_garnet_006"
+   ],
+   [
+    2,
+    9,
+    "ms_indigo_008",
+    "reply",
+    "ms_heron_007"
+   ],
+   [
+    2,
+    10,
+    "ms_juniper_009",
+    "reply",
+    "ms_indigo_008"
+   ],
+   [
+    2,
+    11,
+    "ms_kestrel_010",
+    "reply",
+    "ms_juniper_009"
+   ],
+   [
+    2,
+    12,
+    "ms_larch_011",
+    "reply",
+    "ms_kestrel_010"
+   ],
+   [
+    2,
+    13,
+    "ms_marram_012",
+    "reply",
+    "ms_larch_011"
+   ],
+   [
+    2,
+    14,
+    "ms_nettle_013",
+    "reply",
+    "ms_marram_012"
+   ],
+   [
+    2,
+    15,
+    "ms_osprey_014",
+    "reply",
+    "ms_nettle_013"
+   ],
+   [
+    2,
+    16,
+    "ms_plover_015",
+    "reply",
+    "ms_osprey_014"
+   ],
+   [
+    2,
+    17,
+    "ms_quartz_016",
+    "reply",
+    "ms_plover_015"
+   ],
+   [
+    2,
+    18,
+    "ms_rowan_017",
+    "reply",
+    "ms_quartz_016"
+   ],
+   [
+    2,
+    19,
+    "ms_sorrel_018",
+    "meeting_note",
+    null
+   ]
+  ],
+  "has_inclusion_draw": false
+ },
+ "role_stratified": {
+  "sampling_audit": {
+   "per_agent": [
+    {
+     "agent_id": "ms_alder_000",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "role_stratified: Tier 1 representative for role 'Lead' (first matching slot in run order)",
+     "role": "Lead",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_bracken_001",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "role_stratified: Tier 1 representative for role 'Coordinator' (first matching slot in run order)",
+     "role": "Coordinator",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_cobalt_002",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Coordinator",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_dunlin_003",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "role_stratified: Tier 1 representative for role 'Mentor' (first matching slot in run order)",
+     "role": "Mentor",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_egret_004",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Mentor",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_fennel_005",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Mentor",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_garnet_006",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "role_stratified: Tier 1 representative for role 'Staff Member' (first matching slot in run order)",
+     "role": "Staff Member",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_heron_007",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "role_stratified: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_indigo_008",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "role_stratified: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_juniper_009",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "role_stratified: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_kestrel_010",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "role_stratified: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_larch_011",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "role_stratified: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_marram_012",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "role_stratified: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_nettle_013",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "role_stratified: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_osprey_014",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_plover_015",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_quartz_016",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_rowan_017",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_sorrel_018",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "role_stratified: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    }
+   ],
+   "sampling_strategy": "role_stratified",
+   "scenario_roles_not_represented": [],
+   "scenario_roles_ordered": [
+    "Lead",
+    "Coordinator",
+    "Mentor",
+    "Staff Member"
+   ],
+   "tier_counts": {
+    "1": 4,
+    "2": 8,
+    "3": 7
+   }
+  },
+  "speaking_order": [
+   [
+    1,
+    1,
+    "ms_alder_000",
+    "broadcast",
+    null
+   ],
+   [
+    1,
+    2,
+    "ms_bracken_001",
+    "reply",
+    "ms_alder_000"
+   ],
+   [
+    1,
+    3,
+    "ms_cobalt_002",
+    "reply",
+    "ms_bracken_001"
+   ],
+   [
+    1,
+    4,
+    "ms_dunlin_003",
+    "reply",
+    "ms_cobalt_002"
+   ],
+   [
+    1,
+    5,
+    "ms_egret_004",
+    "reply",
+    "ms_dunlin_003"
+   ],
+   [
+    1,
+    6,
+    "ms_fennel_005",
+    "reply",
+    "ms_egret_004"
+   ],
+   [
+    1,
+    7,
+    "ms_garnet_006",
+    "reply",
+    "ms_fennel_005"
+   ],
+   [
+    1,
+    8,
+    "ms_heron_007",
+    "reply",
+    "ms_garnet_006"
+   ],
+   [
+    1,
+    9,
+    "ms_indigo_008",
+    "reply",
+    "ms_heron_007"
+   ],
+   [
+    1,
+    10,
+    "ms_juniper_009",
+    "reply",
+    "ms_indigo_008"
+   ],
+   [
+    1,
+    11,
+    "ms_kestrel_010",
+    "reply",
+    "ms_juniper_009"
+   ],
+   [
+    1,
+    12,
+    "ms_larch_011",
+    "reply",
+    "ms_kestrel_010"
+   ],
+   [
+    1,
+    13,
+    "ms_marram_012",
+    "reply",
+    "ms_larch_011"
+   ],
+   [
+    1,
+    14,
+    "ms_nettle_013",
+    "reply",
+    "ms_marram_012"
+   ],
+   [
+    1,
+    15,
+    "ms_osprey_014",
+    "reply",
+    "ms_nettle_013"
+   ],
+   [
+    1,
+    16,
+    "ms_plover_015",
+    "reply",
+    "ms_osprey_014"
+   ],
+   [
+    1,
+    17,
+    "ms_quartz_016",
+    "reply",
+    "ms_plover_015"
+   ],
+   [
+    1,
+    18,
+    "ms_rowan_017",
+    "reply",
+    "ms_quartz_016"
+   ],
+   [
+    1,
+    19,
+    "ms_sorrel_018",
+    "meeting_note",
+    null
+   ],
+   [
+    2,
+    1,
+    "ms_alder_000",
+    "broadcast",
+    null
+   ],
+   [
+    2,
+    2,
+    "ms_bracken_001",
+    "reply",
+    "ms_alder_000"
+   ],
+   [
+    2,
+    3,
+    "ms_cobalt_002",
+    "reply",
+    "ms_bracken_001"
+   ],
+   [
+    2,
+    4,
+    "ms_dunlin_003",
+    "reply",
+    "ms_cobalt_002"
+   ],
+   [
+    2,
+    5,
+    "ms_egret_004",
+    "reply",
+    "ms_dunlin_003"
+   ],
+   [
+    2,
+    6,
+    "ms_fennel_005",
+    "reply",
+    "ms_egret_004"
+   ],
+   [
+    2,
+    7,
+    "ms_garnet_006",
+    "reply",
+    "ms_fennel_005"
+   ],
+   [
+    2,
+    8,
+    "ms_heron_007",
+    "reply",
+    "ms_garnet_006"
+   ],
+   [
+    2,
+    9,
+    "ms_indigo_008",
+    "reply",
+    "ms_heron_007"
+   ],
+   [
+    2,
+    10,
+    "ms_juniper_009",
+    "reply",
+    "ms_indigo_008"
+   ],
+   [
+    2,
+    11,
+    "ms_kestrel_010",
+    "reply",
+    "ms_juniper_009"
+   ],
+   [
+    2,
+    12,
+    "ms_larch_011",
+    "reply",
+    "ms_kestrel_010"
+   ],
+   [
+    2,
+    13,
+    "ms_marram_012",
+    "reply",
+    "ms_larch_011"
+   ],
+   [
+    2,
+    14,
+    "ms_nettle_013",
+    "reply",
+    "ms_marram_012"
+   ],
+   [
+    2,
+    15,
+    "ms_osprey_014",
+    "reply",
+    "ms_nettle_013"
+   ],
+   [
+    2,
+    16,
+    "ms_plover_015",
+    "reply",
+    "ms_osprey_014"
+   ],
+   [
+    2,
+    17,
+    "ms_quartz_016",
+    "reply",
+    "ms_plover_015"
+   ],
+   [
+    2,
+    18,
+    "ms_rowan_017",
+    "reply",
+    "ms_quartz_016"
+   ],
+   [
+    2,
+    19,
+    "ms_sorrel_018",
+    "meeting_note",
+    null
+   ]
+  ],
+  "has_inclusion_draw": false
+ },
+ "network_centrality": {
+  "sampling_audit": {
+   "per_agent": [
+    {
+     "agent_id": "ms_alder_000",
+     "degree_centrality": 1.5,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Lead",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_bracken_001",
+     "degree_centrality": 2.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Coordinator",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_cobalt_002",
+     "degree_centrality": 2.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Coordinator",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_dunlin_003",
+     "degree_centrality": 2.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Mentor",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_egret_004",
+     "degree_centrality": 1.5,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Mentor",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_fennel_005",
+     "degree_centrality": 1.5,
+     "implementation_posture": "selective_adopter",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Mentor",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_garnet_006",
+     "degree_centrality": 1.5,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_heron_007",
+     "degree_centrality": 1.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_indigo_008",
+     "degree_centrality": 1.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_juniper_009",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_kestrel_010",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_larch_011",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_marram_012",
+     "degree_centrality": 0.5,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_nettle_013",
+     "degree_centrality": 0.5,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_osprey_014",
+     "degree_centrality": 1.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_plover_015",
+     "degree_centrality": 1.5,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "network_centrality: Tier 2 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_quartz_016",
+     "degree_centrality": 2.5,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_rowan_017",
+     "degree_centrality": 3.5,
+     "implementation_posture": "selective_adopter",
+     "rationale": "network_centrality: Tier 3 among non-max-centrality agents",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_sorrel_018",
+     "degree_centrality": 4.5,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "network_centrality: Tier 1 (degree centrality 4.5 at maximum)",
+     "role": "Staff Member",
+     "tier": 1
+    }
+   ],
+   "sampling_strategy": "network_centrality",
+   "scenario_roles_not_represented": [],
+   "scenario_roles_ordered": [
+    "Lead",
+    "Coordinator",
+    "Mentor",
+    "Staff Member"
+   ],
+   "tier_counts": {
+    "1": 1,
+    "2": 9,
+    "3": 9
+   }
+  },
+  "speaking_order": [
+   [
+    1,
+    1,
+    "ms_alder_000",
+    "broadcast",
+    null
+   ],
+   [
+    1,
+    2,
+    "ms_bracken_001",
+    "reply",
+    "ms_alder_000"
+   ],
+   [
+    1,
+    3,
+    "ms_cobalt_002",
+    "reply",
+    "ms_bracken_001"
+   ],
+   [
+    1,
+    4,
+    "ms_dunlin_003",
+    "reply",
+    "ms_cobalt_002"
+   ],
+   [
+    1,
+    5,
+    "ms_egret_004",
+    "reply",
+    "ms_dunlin_003"
+   ],
+   [
+    1,
+    6,
+    "ms_fennel_005",
+    "reply",
+    "ms_egret_004"
+   ],
+   [
+    1,
+    7,
+    "ms_garnet_006",
+    "reply",
+    "ms_fennel_005"
+   ],
+   [
+    1,
+    8,
+    "ms_heron_007",
+    "reply",
+    "ms_garnet_006"
+   ],
+   [
+    1,
+    9,
+    "ms_indigo_008",
+    "reply",
+    "ms_heron_007"
+   ],
+   [
+    1,
+    10,
+    "ms_juniper_009",
+    "reply",
+    "ms_indigo_008"
+   ],
+   [
+    1,
+    11,
+    "ms_kestrel_010",
+    "reply",
+    "ms_juniper_009"
+   ],
+   [
+    1,
+    12,
+    "ms_larch_011",
+    "reply",
+    "ms_kestrel_010"
+   ],
+   [
+    1,
+    13,
+    "ms_marram_012",
+    "reply",
+    "ms_larch_011"
+   ],
+   [
+    1,
+    14,
+    "ms_nettle_013",
+    "reply",
+    "ms_marram_012"
+   ],
+   [
+    1,
+    15,
+    "ms_osprey_014",
+    "reply",
+    "ms_nettle_013"
+   ],
+   [
+    1,
+    16,
+    "ms_plover_015",
+    "reply",
+    "ms_osprey_014"
+   ],
+   [
+    1,
+    17,
+    "ms_quartz_016",
+    "reply",
+    "ms_plover_015"
+   ],
+   [
+    1,
+    18,
+    "ms_rowan_017",
+    "reply",
+    "ms_quartz_016"
+   ],
+   [
+    1,
+    19,
+    "ms_sorrel_018",
+    "meeting_note",
+    null
+   ],
+   [
+    2,
+    1,
+    "ms_alder_000",
+    "broadcast",
+    null
+   ],
+   [
+    2,
+    2,
+    "ms_bracken_001",
+    "reply",
+    "ms_alder_000"
+   ],
+   [
+    2,
+    3,
+    "ms_cobalt_002",
+    "reply",
+    "ms_bracken_001"
+   ],
+   [
+    2,
+    4,
+    "ms_dunlin_003",
+    "reply",
+    "ms_cobalt_002"
+   ],
+   [
+    2,
+    5,
+    "ms_egret_004",
+    "reply",
+    "ms_dunlin_003"
+   ],
+   [
+    2,
+    6,
+    "ms_fennel_005",
+    "reply",
+    "ms_egret_004"
+   ],
+   [
+    2,
+    7,
+    "ms_garnet_006",
+    "reply",
+    "ms_fennel_005"
+   ],
+   [
+    2,
+    8,
+    "ms_heron_007",
+    "reply",
+    "ms_garnet_006"
+   ],
+   [
+    2,
+    9,
+    "ms_indigo_008",
+    "reply",
+    "ms_heron_007"
+   ],
+   [
+    2,
+    10,
+    "ms_juniper_009",
+    "reply",
+    "ms_indigo_008"
+   ],
+   [
+    2,
+    11,
+    "ms_kestrel_010",
+    "reply",
+    "ms_juniper_009"
+   ],
+   [
+    2,
+    12,
+    "ms_larch_011",
+    "reply",
+    "ms_kestrel_010"
+   ],
+   [
+    2,
+    13,
+    "ms_marram_012",
+    "reply",
+    "ms_larch_011"
+   ],
+   [
+    2,
+    14,
+    "ms_nettle_013",
+    "reply",
+    "ms_marram_012"
+   ],
+   [
+    2,
+    15,
+    "ms_osprey_014",
+    "reply",
+    "ms_nettle_013"
+   ],
+   [
+    2,
+    16,
+    "ms_plover_015",
+    "reply",
+    "ms_osprey_014"
+   ],
+   [
+    2,
+    17,
+    "ms_quartz_016",
+    "reply",
+    "ms_plover_015"
+   ],
+   [
+    2,
+    18,
+    "ms_rowan_017",
+    "reply",
+    "ms_quartz_016"
+   ],
+   [
+    2,
+    19,
+    "ms_sorrel_018",
+    "meeting_note",
+    null
+   ]
+  ],
+  "has_inclusion_draw": false
+ },
+ "posture_maxvar": {
+  "sampling_audit": {
+   "per_agent": [
+    {
+     "agent_id": "ms_alder_000",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "posture_maxvar: Tier 1 representative for posture 'active_sense_maker'",
+     "role": "Lead",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_bracken_001",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "posture_maxvar: Tier 1 representative for posture 'compliant_implementer'",
+     "role": "Coordinator",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_cobalt_002",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "posture_maxvar: Tier 1 representative for posture 'selective_adopter'",
+     "role": "Coordinator",
+     "tier": 1
+    },
+    {
+     "agent_id": "ms_dunlin_003",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "posture_maxvar: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Mentor",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_egret_004",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "posture_maxvar: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Mentor",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_fennel_005",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "posture_maxvar: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Mentor",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_garnet_006",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "posture_maxvar: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_heron_007",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "posture_maxvar: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_indigo_008",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "posture_maxvar: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_juniper_009",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "posture_maxvar: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_kestrel_010",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "posture_maxvar: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_larch_011",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "posture_maxvar: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_marram_012",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "posture_maxvar: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_nettle_013",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "posture_maxvar: Tier 3 among non-representatives (higher role_level cohort)",
+     "role": "Staff Member",
+     "tier": 3
+    },
+    {
+     "agent_id": "ms_osprey_014",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "posture_maxvar: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_plover_015",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "posture_maxvar: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_quartz_016",
+     "degree_centrality": 0.0,
+     "implementation_posture": "compliant_implementer",
+     "rationale": "posture_maxvar: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_rowan_017",
+     "degree_centrality": 0.0,
+     "implementation_posture": "selective_adopter",
+     "rationale": "posture_maxvar: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    },
+    {
+     "agent_id": "ms_sorrel_018",
+     "degree_centrality": 0.0,
+     "implementation_posture": "active_sense_maker",
+     "rationale": "posture_maxvar: Tier 2 among non-representatives (lower role_level cohort)",
+     "role": "Staff Member",
+     "tier": 2
+    }
+   ],
+   "sampling_strategy": "posture_maxvar",
+   "scenario_roles_not_represented": [],
+   "scenario_roles_ordered": [
+    "Lead",
+    "Coordinator",
+    "Mentor",
+    "Staff Member"
+   ],
+   "tier_counts": {
+    "1": 3,
+    "2": 8,
+    "3": 8
+   }
+  },
+  "speaking_order": [
+   [
+    1,
+    1,
+    "ms_alder_000",
+    "broadcast",
+    null
+   ],
+   [
+    1,
+    2,
+    "ms_bracken_001",
+    "reply",
+    "ms_alder_000"
+   ],
+   [
+    1,
+    3,
+    "ms_cobalt_002",
+    "reply",
+    "ms_bracken_001"
+   ],
+   [
+    1,
+    4,
+    "ms_dunlin_003",
+    "reply",
+    "ms_cobalt_002"
+   ],
+   [
+    1,
+    5,
+    "ms_egret_004",
+    "reply",
+    "ms_dunlin_003"
+   ],
+   [
+    1,
+    6,
+    "ms_fennel_005",
+    "reply",
+    "ms_egret_004"
+   ],
+   [
+    1,
+    7,
+    "ms_garnet_006",
+    "reply",
+    "ms_fennel_005"
+   ],
+   [
+    1,
+    8,
+    "ms_heron_007",
+    "reply",
+    "ms_garnet_006"
+   ],
+   [
+    1,
+    9,
+    "ms_indigo_008",
+    "reply",
+    "ms_heron_007"
+   ],
+   [
+    1,
+    10,
+    "ms_juniper_009",
+    "reply",
+    "ms_indigo_008"
+   ],
+   [
+    1,
+    11,
+    "ms_kestrel_010",
+    "reply",
+    "ms_juniper_009"
+   ],
+   [
+    1,
+    12,
+    "ms_larch_011",
+    "reply",
+    "ms_kestrel_010"
+   ],
+   [
+    1,
+    13,
+    "ms_marram_012",
+    "reply",
+    "ms_larch_011"
+   ],
+   [
+    1,
+    14,
+    "ms_nettle_013",
+    "reply",
+    "ms_marram_012"
+   ],
+   [
+    1,
+    15,
+    "ms_osprey_014",
+    "reply",
+    "ms_nettle_013"
+   ],
+   [
+    1,
+    16,
+    "ms_plover_015",
+    "reply",
+    "ms_osprey_014"
+   ],
+   [
+    1,
+    17,
+    "ms_quartz_016",
+    "reply",
+    "ms_plover_015"
+   ],
+   [
+    1,
+    18,
+    "ms_rowan_017",
+    "reply",
+    "ms_quartz_016"
+   ],
+   [
+    1,
+    19,
+    "ms_sorrel_018",
+    "meeting_note",
+    null
+   ],
+   [
+    2,
+    1,
+    "ms_alder_000",
+    "broadcast",
+    null
+   ],
+   [
+    2,
+    2,
+    "ms_bracken_001",
+    "reply",
+    "ms_alder_000"
+   ],
+   [
+    2,
+    3,
+    "ms_cobalt_002",
+    "reply",
+    "ms_bracken_001"
+   ],
+   [
+    2,
+    4,
+    "ms_dunlin_003",
+    "reply",
+    "ms_cobalt_002"
+   ],
+   [
+    2,
+    5,
+    "ms_egret_004",
+    "reply",
+    "ms_dunlin_003"
+   ],
+   [
+    2,
+    6,
+    "ms_fennel_005",
+    "reply",
+    "ms_egret_004"
+   ],
+   [
+    2,
+    7,
+    "ms_garnet_006",
+    "reply",
+    "ms_fennel_005"
+   ],
+   [
+    2,
+    8,
+    "ms_heron_007",
+    "reply",
+    "ms_garnet_006"
+   ],
+   [
+    2,
+    9,
+    "ms_indigo_008",
+    "reply",
+    "ms_heron_007"
+   ],
+   [
+    2,
+    10,
+    "ms_juniper_009",
+    "reply",
+    "ms_indigo_008"
+   ],
+   [
+    2,
+    11,
+    "ms_kestrel_010",
+    "reply",
+    "ms_juniper_009"
+   ],
+   [
+    2,
+    12,
+    "ms_larch_011",
+    "reply",
+    "ms_kestrel_010"
+   ],
+   [
+    2,
+    13,
+    "ms_marram_012",
+    "reply",
+    "ms_larch_011"
+   ],
+   [
+    2,
+    14,
+    "ms_nettle_013",
+    "reply",
+    "ms_marram_012"
+   ],
+   [
+    2,
+    15,
+    "ms_osprey_014",
+    "reply",
+    "ms_nettle_013"
+   ],
+   [
+    2,
+    16,
+    "ms_plover_015",
+    "reply",
+    "ms_osprey_014"
+   ],
+   [
+    2,
+    17,
+    "ms_quartz_016",
+    "reply",
+    "ms_plover_015"
+   ],
+   [
+    2,
+    18,
+    "ms_rowan_017",
+    "reply",
+    "ms_quartz_016"
+   ],
+   [
+    2,
+    19,
+    "ms_sorrel_018",
+    "meeting_note",
+    null
+   ]
+  ],
+  "has_inclusion_draw": false
+ }
+}

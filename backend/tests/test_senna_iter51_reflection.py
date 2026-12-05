@@ -188,4 +188,4 @@ async def test_flag_off_transcript_regression(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_export_version_bumped() -> None:
-    assert EXPORT_VERSION == "16"
+    assert EXPORT_VERSION == "17"

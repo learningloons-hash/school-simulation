@@ -168,6 +168,25 @@ def validate_scenario_document(
         if not isinstance(likert_anchors, dict) or not likert_anchors:
             errors.append("likert_self_report_enabled requires non-empty likert_anchor_labels on the scenario")
 
+    pv = doc.get("prompt_variants")
+    if pv is not None:
+        if not isinstance(pv, dict):
+            errors.append("prompt_variants must be an object when present")
+        else:
+            for k, v in pv.items():
+                if not str(k).strip():
+                    errors.append("prompt_variants keys must be non-empty strings")
+                if not isinstance(v, str) or not v.strip():
+                    errors.append(f"prompt_variants[{k!r}] must be a non-empty string")
+
+    if isinstance(personas, list):
+        for i, p in enumerate(personas):
+            if not isinstance(p, dict):
+                continue
+            if "formal_role_holder" in p and p["formal_role_holder"] is not None:
+                if not isinstance(p["formal_role_holder"], bool):
+                    errors.append(f"personas[{i}].formal_role_holder must be a boolean when present")
+
     if errors:
         return errors, warnings
 

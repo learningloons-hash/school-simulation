@@ -259,10 +259,10 @@ def test_A7_experiment_children_inherit_label_and_detail_reports_it(m5_env, monk
 
 
 def test_A8_export_version_16_and_capabilities(m5_env):
-    assert EXPORT_VERSION == "16"
+    assert EXPORT_VERSION == "17"
     with api_client() as c:
         caps = c.get("/capabilities").json()
-    assert caps.get("export_version") == "16"
+    assert caps.get("export_version") == "17"
 
 
 def test_A8_export_has_run_study_label_and_spend(m5_env, monkeypatch):
@@ -274,7 +274,7 @@ def test_A8_export_has_run_study_label_and_spend(m5_env, monkeypatch):
         r = c.post("/experiments", json=experiment_body(study_label=LABEL))
         sid = wait_experiment(c, r)[0]["id"]
         bundle = c.get(f"/simulations/{sid}/export.json").json()
-    assert bundle.get("export_version") == "16"
+    assert bundle.get("export_version") == "17"
     run = bundle["run"]
     assert run.get("study_label") == LABEL
     spend = run.get("spend")
