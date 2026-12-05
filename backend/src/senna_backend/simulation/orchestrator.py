@@ -2132,12 +2132,15 @@ async def run_simulation_task(
                 simulation_id[:12],
                 turns_outside,
             )
+        agents_for_roster_export_end = [
+            a for a in agents if not is_synthetic_remainder_persona(a.persona)
+        ]
         await merge_simulation_config_snapshot(
             sqlite_path,
             simulation_id=simulation_id,
             updates={
                 "roster_windows": roster_windows_config_snapshot(
-                    agents=agents,
+                    agents=agents_for_roster_export_end,
                     windows=activity_windows,
                     roster_cfg=roster_windows_cfg,
                     handover_notes=handover_notes_by_agent,

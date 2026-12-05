@@ -321,7 +321,10 @@ def estimate_run_preflight(
                     likert_adj = sum(int(x) for x in likert_eligible_per_round)
                 else:
                     non_t3 = sum(1 for t in tiers if int(t) != 3)
-                    likert_adj = rounds * non_t3
+                    if non_t3 == agents:
+                        likert_adj = sum(counts)
+                    else:
+                        likert_adj = rounds * non_t3
             else:
                 likert_adj = 0
             adj_llm = speaking_adj + likert_adj

@@ -456,10 +456,17 @@ def _dry_run(args: argparse.Namespace) -> int:
 
 def _experiment_step(run: MatrixRunSpec, *, provider: str | None):
     from senna_backend.api.experiments import ExperimentRunStep
+    from senna_backend.api.simulations import RemainderConfigParams
 
+    remainder_cfg = (
+        RemainderConfigParams(remainder_count=run.remainder_count)
+        if run.remainder_count > 0
+        else None
+    )
     return ExperimentRunStep(
         sampling_strategy=run.sampling_strategy,
         agent_limit=run.agent_limit,
+        remainder_config=remainder_cfg,
         network_csv=_read_network(run.network_csv_path),
         random_seed=run.replicate_id,
         model_profile_id="local_lmstudio_default" if provider == "lmstudio" else run.model_profile_id,

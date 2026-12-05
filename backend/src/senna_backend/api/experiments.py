@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from senna_backend.api.simulations import (
     LLM_PROVIDER_VALUES,
@@ -105,6 +105,19 @@ class ExperimentRunStep(BaseModel):
         if s not in SAMPLING_STRATEGY_VALUES:
             raise ValueError(f"sampling_strategy must be one of: {sorted(SAMPLING_STRATEGY_VALUES)}")
         return s
+
+    @model_validator(mode="after")
+    def _remainder_requires_hybrid(self) -> "ExperimentRunStep":
+        rc = self.remainder_config
+        limit = self.agent_limit
+        if rc is not None and rc.remainder_count > 0:
+            if limit is not None and rc.remainder_count >= limit:
+                raise ValueError("remainder_config.remainder_count must be less than agent_limit")
+            if self.sampling_strategy != "hybrid_core_remainder":
+                raise ValueError(
+                    "remainder_config.remainder_count > 0 requires sampling_strategy hybrid_core_remainder"
+                )
+        return self
 
 
 class ExperimentCreateRequest(BaseModel):

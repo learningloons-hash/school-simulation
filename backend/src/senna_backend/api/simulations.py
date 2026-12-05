@@ -1063,14 +1063,19 @@ async def build_preflight_response(
         degree_by_agent_pf = {a: 0.0 for a in agent_ids_pf}
         if req.network_csv and str(req.network_csv).strip():
             degree_by_agent_pf = degree_centrality(agent_ids_pf, network_edges_pf or [])
-        tier_list, _ = compute_fidelity_tiers(
-            sampling_strategy=req.sampling_strategy,
-            scenario=scenario_cfg,
-            personas_for_run=personas,
-            roster_by_slot=roster_by_slot,
-            agent_ids_in_order=agent_ids_pf if req.sampling_strategy == "network_centrality" else None,
-            network_centrality_by_agent=degree_by_agent_pf if req.sampling_strategy == "network_centrality" else None,
-        )
+        try:
+            tier_list, _ = compute_fidelity_tiers(
+                sampling_strategy=req.sampling_strategy,
+                scenario=scenario_cfg,
+                personas_for_run=personas,
+                roster_by_slot=roster_by_slot,
+                agent_ids_in_order=agent_ids_pf if req.sampling_strategy == "network_centrality" else None,
+                network_centrality_by_agent=degree_by_agent_pf
+                if req.sampling_strategy == "network_centrality"
+                else None,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
         pf_slot_indices = None
         pf_allow_empty = False
 
@@ -1528,14 +1533,21 @@ async def queue_simulation_run(
         )
 
     if not inclusion_mode:
-        tier_list, tier_rationales = compute_fidelity_tiers(
-            sampling_strategy=_req.sampling_strategy,
-            scenario=scenario_cfg,
-            personas_for_run=personas_final,
-            roster_by_slot=roster_parse.by_slot if roster_parse else None,
-            agent_ids_in_order=agent_ids_for_audit if _req.sampling_strategy == "network_centrality" else None,
-            network_centrality_by_agent=degree_by_agent if _req.sampling_strategy == "network_centrality" else None,
-        )
+        try:
+            tier_list, tier_rationales = compute_fidelity_tiers(
+                sampling_strategy=_req.sampling_strategy,
+                scenario=scenario_cfg,
+                personas_for_run=personas_final,
+                roster_by_slot=roster_parse.by_slot if roster_parse else None,
+                agent_ids_in_order=agent_ids_for_audit
+                if _req.sampling_strategy == "network_centrality"
+                else None,
+                network_centrality_by_agent=degree_by_agent
+                if _req.sampling_strategy == "network_centrality"
+                else None,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
         sampling_audit = build_sampling_audit_extended(
             sampling_strategy=_req.sampling_strategy,
             tiers=tier_list,
