@@ -2,6 +2,7 @@
  "_generated_from": "main @ afb91d7 (msampling-golden worktree)",
  "_senna_backend": "afb91d7",
  "_m4_dev11_role_stratified_speaking_order": "Regenerated from PR head 17f201b (m4-verify1). Intended change: M4 spec §5.5 / DEV-11 — interaction plan over non-Tier-3 speakers, including legacy role_stratified. Other strategies in this file remain main @ 74824e2 / afb91d7.",
+ "_m4_dev11_network_centrality_and_posture_maxvar_speaking_order": "Regenerated from PR head 0cf0d34 (m4-verify2). Intended change: M4 spec §5.5 / DEV-11 — interaction plan over non-Tier-3 speakers, including legacy network_centrality and posture_maxvar. full_census and all sampling_audit fields remain main @ 74824e2 / afb91d7.",
  "full_census": {
   "sampling_audit": {
    "per_agent": [
@@ -1106,8 +1107,8 @@
     1,
     8,
     "ms_heron_007",
-    "reply",
-    "ms_garnet_006"
+    "broadcast",
+    null
    ],
    [
     1,
@@ -1239,8 +1240,8 @@
     2,
     8,
     "ms_heron_007",
-    "reply",
-    "ms_garnet_006"
+    "broadcast",
+    null
    ],
    [
     2,
@@ -1596,7 +1597,7 @@
     15,
     "ms_osprey_014",
     "reply",
-    "ms_nettle_013"
+    "ms_fennel_005"
    ],
    [
     1,
@@ -1729,7 +1730,7 @@
     15,
     "ms_osprey_014",
     "reply",
-    "ms_nettle_013"
+    "ms_fennel_005"
    ],
    [
     2,
