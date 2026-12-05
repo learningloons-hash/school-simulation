@@ -42,6 +42,7 @@ class PersonaTemplate:
     # Opaque implementation archetype label for sampling (Iteration 26), e.g. active_sense_maker.
     implementation_posture: str = ""
     likert_anchor_labels: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    likert_anchor_invalid: tuple[str, ...] = ()
     # M-ROSTER: optional per-round activity window (None / empty → active every round).
     active_from_round: int | None = None
     active_until_round: int | None = None
@@ -74,6 +75,7 @@ class ScenarioConfig:
     # senna-iter-40: optional round-end Likert anchors (six labels per indicator).
     likert_self_report_enabled: bool = False
     likert_anchor_labels: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    likert_anchor_invalid: tuple[str, ...] = ()
     # scenario-context-field: optional organisational/ecological background (YAML `context:`).
     context: dict[str, Any] = field(default_factory=dict)
     roster_windows: RosterWindowsConfig | None = None
@@ -200,15 +202,10 @@ def _groups_tuple_from_persona(raw: Any) -> tuple[str, ...]:
     raise ValueError("persona.groups must be a list of group_id strings when present")
 
 
-def _parse_likert_anchor_labels(raw: Any) -> dict[str, tuple[str, ...]]:
-    if not isinstance(raw, dict):
-        return {}
-    out: dict[str, tuple[str, ...]] = {}
-    for key, labels in raw.items():
-        if not isinstance(labels, list) or len(labels) != 6:
-            continue
-        out[str(key)] = tuple(str(x) for x in labels)
-    return out
+def _parse_likert_anchor_labels(raw: Any) -> tuple[dict[str, tuple[str, ...]], tuple[str, ...]]:
+    from senna_backend.simulation.likert import parse_anchor_labels_with_invalid
+
+    return parse_anchor_labels_with_invalid(raw)
 
 
 def _optional_positive_int(raw: Any, *, field: str, context: str) -> int | None:
@@ -225,6 +222,7 @@ def _persona_from_mapping(p: dict[str, Any], *, index: int | None = None) -> Per
     ctx = f"personas[{index}]." if index is not None else ""
     groups_raw = p.get("groups")
     groups = _groups_tuple_from_persona(groups_raw) if groups_raw is not None else ()
+    persona_anchors, persona_invalid = _parse_likert_anchor_labels(p.get("likert_anchor_labels"))
     return PersonaTemplate(
         persona_id=str(p["persona_id"]),
         role=str(p["role"]),
@@ -240,7 +238,8 @@ def _persona_from_mapping(p: dict[str, Any], *, index: int | None = None) -> Per
         groups=groups,
         initial_state=_mapping_dict(p.get("initial_state")),
         implementation_posture=str(p.get("implementation_posture") or "").strip(),
-        likert_anchor_labels=_parse_likert_anchor_labels(p.get("likert_anchor_labels")),
+        likert_anchor_labels=persona_anchors,
+        likert_anchor_invalid=persona_invalid,
         active_from_round=_optional_positive_int(
             p.get("active_from_round"), field="active_from_round", context=ctx
         ),
@@ -295,7 +294,7 @@ def _scenario_from_mapping(raw: dict[str, Any]) -> ScenarioConfig:
     groups = _groups_from_scenario(raw.get("groups"))
     interaction_overlay = str(raw.get("interaction_overlay") or "none").strip().lower()
     likert_enabled = bool(raw.get("likert_self_report_enabled", False))
-    likert_anchors = _parse_likert_anchor_labels(raw.get("likert_anchor_labels"))
+    likert_anchors, likert_invalid = _parse_likert_anchor_labels(raw.get("likert_anchor_labels"))
     context = _context_from_scenario(raw)
     from senna_backend.simulation.roster_windows import parse_roster_windows_mapping
 
@@ -319,6 +318,7 @@ def _scenario_from_mapping(raw: dict[str, Any]) -> ScenarioConfig:
         interaction_overlay=interaction_overlay,
         likert_self_report_enabled=likert_enabled,
         likert_anchor_labels=likert_anchors,
+        likert_anchor_invalid=likert_invalid,
         context=context,
         roster_windows=roster_windows,
         forbidden_prompt_substrings=forbidden_prompt_substrings,

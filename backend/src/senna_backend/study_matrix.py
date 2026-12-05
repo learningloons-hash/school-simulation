@@ -62,8 +62,9 @@ class MatrixRunSpec:
     matrix_sha256: str
     tenure_draw_id: str
     activity_windows_sha256: str | None
-    pricing_status: str  # priced | unpriced | hybrid_execute_refused
+    pricing_status: str  # priced | unpriced
     scenario_resolution_source: ScenarioResolutionSource
+    remainder_count: int = 0
 
 
 def load_scenario_document(path: Path) -> ScenarioConfig:
@@ -179,12 +180,57 @@ def _pricing_status_for_profile(profile_id: str, *, settings: Settings | None = 
     return "priced"
 
 
+def _personas_and_tiers_for_cell(
+    cell: dict[str, Any],
+    case: dict[str, Any],
+    *,
+    repo_root: Path,
+    replicate_id: int,
+    sqlite_path: str | None,
+) -> tuple[ScenarioConfig, list[PersonaTemplate], list[int], list[int] | None, bool]:
+    from senna_backend.simulation.remainder import build_synthetic_remainder_personas
+    from senna_backend.simulation.run_roster import prepare_run_roster
+
+    cfg, personas_core = _personas_for_case(case, repo_root, sqlite_path=sqlite_path)
+    strat = str(cell.get("sampling_strategy", "full_census"))
+    remainder_count = int(cell.get("remainder_count", 0) or 0)
+    inc = int(cell.get("inclusion_size", 10))
+    net_path = case.get("network_csv_path")
+    edges = None
+    if net_path:
+        from senna_backend.simulation.network import parse_network_csv
+
+        p = Path(str(net_path))
+        if not p.is_absolute():
+            p = repo_root / p
+        pool_ids = frozenset(f"{personas_core[i].persona_id}_{i:03d}" for i in range(len(personas_core)))
+        edges = list(parse_network_csv(p.read_text(encoding="utf-8"), known_agent_ids=pool_ids).edges)
+    rem_personas: list[PersonaTemplate] = []
+    if remainder_count > 0 and strat == HYBRID_STRATEGY:
+        rem_personas = build_synthetic_remainder_personas(cfg, remainder_count, random_seed=replicate_id)
+    prepared = prepare_run_roster(
+        sampling_strategy=strat,
+        scenario=cfg,
+        personas_core=personas_core,
+        slot_overrides_core=None,
+        remainder_personas=rem_personas,
+        remainder_slot_overrides=[{}] * len(rem_personas) if rem_personas else None,
+        inclusion_size=inc,
+        replicate_id=replicate_id,
+        roster_by_slot=None,
+        network_edges=edges,
+        network_centrality_by_agent=None,
+    )
+    return cfg, prepared.personas, prepared.tier_list, prepared.roster_slot_indices, is_inclusion_sampling_strategy(strat)
+
+
 def validate_matrix_doc(
     doc: dict[str, Any],
     *,
     repo_root: Path,
     study_label: str | None = None,
     settings: Settings | None = None,
+    sqlite_path: str | None = None,
 ) -> list[str]:
     settings = settings or get_settings()
     errors: list[str] = []
@@ -247,8 +293,20 @@ def validate_matrix_doc(
                 errors.append(f"cells[{i}] overrides invariant {key}")
         strat = str(cell.get("sampling_strategy", "full_census"))
         arm = str(cell.get("run_arm", "simulation"))
-        if strat == HYBRID_STRATEGY and arm == "simulation":
-            pass  # priced in dry-run; refused at execute
+        rem_raw = cell.get("remainder_count", 0)
+        try:
+            remainder_count = int(rem_raw) if rem_raw is not None else 0
+        except (TypeError, ValueError):
+            errors.append(f"cells[{i}] remainder_count must be an integer")
+            remainder_count = 0
+        if remainder_count < 0:
+            errors.append(f"cells[{i}] remainder_count must be >= 0")
+        if remainder_count > 0 and strat != HYBRID_STRATEGY:
+            errors.append(f"cells[{i}] remainder_count only valid for hybrid_core_remainder")
+        if study_label and strat == HYBRID_STRATEGY and arm == "simulation" and remainder_count < 1:
+            errors.append(
+                f"cells[{i}] study-labelled hybrid_core_remainder requires remainder_count >= 1"
+            )
         if is_inclusion_sampling_strategy(strat) and arm != "simulation":
             errors.append(f"cells[{i}] inclusion strategy requires simulation arm")
         pv = str(cell.get("prompt_variant_id", "primary"))
@@ -264,6 +322,43 @@ def validate_matrix_doc(
         profile = str(cell.get("model_profile_id", default_profile))
         if profile not in SELECTABLE_PROFILE_IDS:
             errors.append(f"cells[{i}] unknown model_profile_id {profile!r}")
+        if inv.get("likert_self_report_enabled") is True and arm == "simulation":
+            rep_for_val = int(reps[0]) if isinstance(reps, list) and reps else 0
+            try:
+                cfg_m, personas_m, tiers_m, slots_m, inclusion_m = _personas_and_tiers_for_cell(
+                    cell,
+                    case,
+                    repo_root=repo_root,
+                    replicate_id=rep_for_val,
+                    sqlite_path=sqlite_path,
+                )
+                from senna_backend.simulation.likert import LikertAnchorMissingError, validate_likert_anchors
+                from senna_backend.simulation.roster_windows import resolve_activity_windows, windowing_active
+
+                agent_ids_m = [
+                    f"{personas_m[j].persona_id}_{slots_m[j]:03d}" for j in range(len(personas_m))
+                ] if slots_m and len(slots_m) == len(personas_m) else None
+                windows_m, _ = resolve_activity_windows(
+                    agent_ids_m
+                    or [f"{p.persona_id}_{j:03d}" for j, p in enumerate(personas_m)],
+                    personas_m,
+                    horizon,
+                    allow_empty_active_rounds=inclusion_m,
+                )
+                rw_m = windowing_active(windows_m, horizon)
+                validate_likert_anchors(
+                    cfg_m,
+                    personas_m,
+                    tiers_m,
+                    total_rounds=horizon,
+                    agent_ids=agent_ids_m,
+                    activity_windows=windows_m if rw_m else None,
+                    roster_windowing=rw_m,
+                )
+            except LikertAnchorMissingError as e:
+                errors.append(f"cells[{i}] cell_id={cell.get('cell_id')!r}: {e}")
+            except ValueError as e:
+                errors.append(f"cells[{i}] cell_id={cell.get('cell_id')!r}: {e}")
     return errors
 
 
@@ -352,7 +447,13 @@ def expand_matrix(
     sqlite_path: str | None = None,
 ) -> tuple[list[MatrixRunSpec], list[str]]:
     repo_root = repo_root or default_repo_root()
-    errors = validate_matrix_doc(doc, repo_root=repo_root, study_label=study_label, settings=settings)
+    errors = validate_matrix_doc(
+        doc,
+        repo_root=repo_root,
+        study_label=study_label,
+        settings=settings,
+        sqlite_path=sqlite_path,
+    )
     if errors:
         return [], errors
     settings = settings or get_settings()
@@ -381,7 +482,9 @@ def expand_matrix(
             repo_root=repo_root,
             sqlite_path=sqlite_path,
         )
-        agent_limit = resolved_agent_limit_for_case(case, _resolved_case)
+        core_limit = resolved_agent_limit_for_case(case, _resolved_case)
+        remainder_count = int(cell.get("remainder_count", 0) or 0)
+        agent_limit = core_limit + remainder_count if remainder_count > 0 else core_limit
         reps_sel = reps
         raw_reps = cell.get("replicates")
         if raw_reps != "all":
@@ -423,6 +526,7 @@ def expand_matrix(
                     activity_windows_sha256=windows_sha,
                     pricing_status=pricing,
                     scenario_resolution_source=scenario_src,
+                    remainder_count=remainder_count,
                 )
             )
     return out, []

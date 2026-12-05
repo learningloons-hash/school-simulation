@@ -1,0 +1,23 @@
+matrix_id: m4-hybrid-demo-synthetic-v1
+model_profile_id: anthropic_sonnet_5_5
+tenure_draw_id: synth-tenure-draw-demo
+replicate_ids: [100, 101]
+deny_replicate_ids_file: null
+invariants:
+  convergence_threshold: null
+  likert_self_report_enabled: true
+  importance_scoring_enabled: false
+  weighted_retrieval_enabled: false
+  reflection_enabled: false
+  turn_order_policy: hierarchical
+  visibility_policy: network_bounded
+  simulation_mode: full_round_robin
+cases:
+  case_hybrid_demo:
+    scenario_id: m_sampling_demo
+    scenario_yaml_path: docs/examples/m_sampling_demo_scenario.yaml
+    horizon: 3
+    agent_limit: 6
+    network_csv_path: docs/examples/m_sampling_demo_network.csv
+cells:
+  - {cell_id: hybrid_with_remainder, case: case_hybrid_demo, run_arm: simulation, sampling_strategy: hybrid_core_remainder, remainder_count: 5, replicates: [0, 1]}
