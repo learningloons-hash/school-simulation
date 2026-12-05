@@ -213,5 +213,10 @@ def test_T12_legacy_strategy_sampling_audit_matches_main_golden(monkeypatch, tmp
     now = __import__("json").loads(__import__("json").dumps(now))
     for strat in ("full_census", "role_stratified", "posture_maxvar", "network_centrality"):
         assert now[strat]["sampling_audit"] == golden[strat]["sampling_audit"], f"{strat}: sampling_audit changed vs main"
-        assert now[strat]["speaking_order"] == golden[strat]["speaking_order"], f"{strat}: speaking order changed vs main"
         assert now[strat]["has_inclusion_draw"] == golden[strat]["has_inclusion_draw"]
+    # M4 spec §5.5 / DEV-11: census order unchanged vs main; role_stratified order is the intended non-Tier-3 plan.
+    assert now["full_census"]["speaking_order"] == golden["full_census"]["speaking_order"], "full_census: speaking order changed vs main"
+    from test_m_sampling_support import load_golden
+
+    s1 = load_golden("golden_s1.json")
+    assert now["role_stratified"]["speaking_order"] == s1["role_stratified"]["speaking_order"], "role_stratified: speaking order != DEV-11 golden"
