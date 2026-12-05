@@ -93,6 +93,10 @@ class PlanSimulationParams(BaseModel):
         if rc is not None and rc.remainder_count > 0:
             if rc.remainder_count >= self.agent_limit:
                 raise ValueError("remainder_config.remainder_count must be less than agent_limit")
+            if self.sampling_strategy != "hybrid_core_remainder":
+                raise ValueError(
+                    "remainder_config.remainder_count > 0 requires sampling_strategy hybrid_core_remainder"
+                )
         return self
 
     @field_validator("model_profile_id")
@@ -115,8 +119,8 @@ class PlanSimulationParams(BaseModel):
         s = (v or "full_census").strip().lower().replace("-", "_")
         if s not in SAMPLING_STRATEGY_VALUES:
             raise ValueError(
-                "sampling_strategy must be one of: full_census, role_stratified, hybrid_core_remainder, "
-                "posture_maxvar, network_centrality"
+                "sampling_strategy must be one of: "
+                f"{', '.join(sorted(SAMPLING_STRATEGY_VALUES))}"
             )
         return s
 

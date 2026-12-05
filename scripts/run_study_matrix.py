@@ -31,7 +31,6 @@ from senna_backend.spend.guard import (
 from senna_backend.spend.ledger import SpendLedger, default_ledger_path, micro_to_usd
 from senna_backend.spend.reserve import gate_reserve_usd_micro
 from senna_backend.study_matrix import (
-    HYBRID_STRATEGY,
     MatrixRunSpec,
     expand_matrix,
     inclusion_draws_for_matrix,
@@ -85,6 +84,7 @@ def _matrix_block(run: MatrixRunSpec) -> dict:
         "activity_windows_sha256": run.activity_windows_sha256,
         "model_profile_id": run.model_profile_id,
         "scenario_resolution_source": run.scenario_resolution_source,
+        "remainder_count": run.remainder_count,
     }
 
 
@@ -120,6 +120,8 @@ def _build_request(
     }
     if is_inclusion_sampling_strategy(run.sampling_strategy):
         payload["inclusion_size"] = run.inclusion_size
+    if run.remainder_count > 0:
+        payload["remainder_config"] = {"remainder_count": run.remainder_count}
     if study_label:
         payload["study_label"] = study_label
     return SimulationRunRequest.model_validate(payload)
@@ -503,11 +505,6 @@ async def _execute(args: argparse.Namespace) -> int:
     if args.confirm_matrix_sha256 != sha:
         print("ERROR: --confirm-matrix-sha256 mismatch", file=sys.stderr)
         return 1
-
-    for cell in doc.get("cells") or []:
-        if str(cell.get("sampling_strategy")) == HYBRID_STRATEGY:
-            print("ERROR: hybrid_requires_m4", file=sys.stderr)
-            return 1
 
     if provider != "lmstudio":
         unpriced = [r for r in runs if r.pricing_status == "unpriced"]

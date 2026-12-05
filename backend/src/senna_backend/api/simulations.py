@@ -74,9 +74,12 @@ from senna_backend.simulation.orchestrator import run_simulation_task
 from senna_backend.simulation.rater_transcript import render_rater_transcript
 from senna_backend.simulation.single_author import run_single_author_task
 from senna_backend.simulation.likert import (
+    LikertAnchorMissingError,
+    compute_likert_eligible_per_round,
     likert_config_snapshot_fields,
     resolve_likert_enabled,
     resolve_likert_indicators,
+    validate_likert_anchors,
 )
 from senna_backend.simulation.importance_scoring import (
     importance_config_snapshot_fields,
@@ -355,6 +358,16 @@ async def run_simulation_task_guarded(
             current_round=0,
             failure_reason=failure_reason,
         )
+    except LikertAnchorMissingError as e:
+        failure_reason = str(e)[:2000]
+        logger.warning("Likert anchor validation failed for %s: %s", simulation_id, failure_reason)
+        await set_simulation_status(
+            sqlite_path,
+            simulation_id=simulation_id,
+            status="failed",
+            current_round=0,
+            failure_reason=failure_reason,
+        )
     except Exception as e:
         logger.exception("Simulation task failed for %s", simulation_id)
         failure_reason = f"{type(e).__name__}: {e}"
@@ -611,6 +624,10 @@ class SimulationRunRequest(BaseModel):
         if rc is not None and rc.remainder_count > 0:
             if rc.remainder_count >= self.agent_limit:
                 raise ValueError("remainder_config.remainder_count must be less than agent_limit")
+            if self.sampling_strategy != "hybrid_core_remainder":
+                raise ValueError(
+                    "remainder_config.remainder_count > 0 requires sampling_strategy hybrid_core_remainder"
+                )
         if self.sampling_strategy == "network_centrality":
             if not self.network_csv or not str(self.network_csv).strip():
                 raise ValueError("network_centrality requires non-empty network_csv")
@@ -907,6 +924,7 @@ def _compute_preflight_estimate(
     memory_embedding_model: str = "",
     reflection_enabled: bool = False,
     active_counts_per_round: list[int] | None = None,
+    likert_eligible_per_round: list[int] | None = None,
 ) -> PreflightEstimate:
     llm_max_tokens = req.max_tokens if req.max_tokens is not None else settings.llm_max_tokens
     sa_max = req.single_author_max_tokens if req.single_author_max_tokens is not None else SONNET_55_MAX_TOKENS_SINGLE_AUTHOR_ROUND
@@ -931,6 +949,7 @@ def _compute_preflight_estimate(
         memory_embedding_model=memory_embedding_model,
         reflection_enabled=reflection_enabled,
         active_counts_per_round=active_counts_per_round,
+        likert_eligible_per_round=likert_eligible_per_round,
     )
 
 
@@ -1068,6 +1087,43 @@ async def build_preflight_response(
         request_flag=req.likert_self_report_enabled,
         scenario=scenario_cfg,
     )
+    if likert_preflight:
+        try:
+            from senna_backend.simulation.roster_windows import resolve_activity_windows, windowing_active
+
+            pf_agent_ids = (
+                [f"{personas[i].persona_id}_{pf_slot_indices[i]:03d}" for i in range(len(personas))]
+                if pf_slot_indices is not None and len(pf_slot_indices) == len(personas)
+                else None
+            )
+            windows_pf, _w_warn = resolve_activity_windows(
+                pf_agent_ids
+                or [f"{p.persona_id}_{i:03d}" for i, p in enumerate(personas)],
+                personas,
+                req.total_rounds,
+                allow_empty_active_rounds=pf_allow_empty,
+            )
+            roster_windowing_pf = windowing_active(windows_pf, req.total_rounds)
+            validate_likert_anchors(
+                scenario_cfg,
+                personas,
+                tier_list,
+                total_rounds=req.total_rounds,
+                agent_ids=pf_agent_ids,
+                activity_windows=windows_pf if roster_windowing_pf else None,
+                roster_windowing=roster_windowing_pf,
+            )
+        except LikertAnchorMissingError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+    likert_eligible_pf = None
+    if likert_preflight:
+        likert_eligible_pf = compute_likert_eligible_per_round(
+            personas,
+            tier_list,
+            req.total_rounds,
+            roster_slot_indices=pf_slot_indices,
+            allow_empty_active_rounds=pf_allow_empty,
+        )
     importance_preflight = resolve_importance_scoring_enabled(
         request_flag=req.importance_scoring_enabled,
         settings=settings,
@@ -1103,6 +1159,7 @@ async def build_preflight_response(
         memory_embedding_model=mem_embed_preflight,
         reflection_enabled=reflection_preflight,
         active_counts_per_round=active_counts_pf,
+        likert_eligible_per_round=likert_eligible_pf,
     )
     pf_warnings = list(est.warnings) + window_warnings_pf
     snap = est.to_snapshot()
@@ -1499,11 +1556,28 @@ async def queue_simulation_run(
         scenario=scenario_cfg,
     )
     likert_indicators = resolve_likert_indicators(scenario_cfg.likert_anchor_labels)
-    if likert_effective and not scenario_cfg.likert_anchor_labels:
-        raise HTTPException(
-            status_code=422,
-            detail="likert_self_report_enabled requires scenario likert_anchor_labels with six labels per indicator",
-        )
+    if likert_effective:
+        try:
+            from senna_backend.simulation.roster_windows import resolve_activity_windows, windowing_active
+
+            windows_q, _ = resolve_activity_windows(
+                agent_ids_for_audit,
+                personas_final,
+                _req.total_rounds,
+                allow_empty_active_rounds=inclusion_mode,
+            )
+            rw_q = windowing_active(windows_q, _req.total_rounds)
+            validate_likert_anchors(
+                scenario_cfg,
+                personas_final,
+                tier_list,
+                total_rounds=_req.total_rounds,
+                agent_ids=agent_ids_for_audit,
+                activity_windows=windows_q if rw_q else None,
+                roster_windowing=rw_q,
+            )
+        except LikertAnchorMissingError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
 
     importance_effective = resolve_importance_scoring_enabled(
         request_flag=_req.importance_scoring_enabled,
@@ -1563,6 +1637,16 @@ async def queue_simulation_run(
         reflection_effective=reflection_effective,
     )
 
+    likert_eligible_q = None
+    if likert_effective:
+        likert_eligible_q = compute_likert_eligible_per_round(
+            personas_final,
+            tier_list,
+            _req.total_rounds,
+            roster_slot_indices=roster_slot_indices_for_task,
+            allow_empty_active_rounds=inclusion_mode,
+        )
+
     preflight_est = _compute_preflight_estimate(
         settings,
         _req,
@@ -1577,6 +1661,7 @@ async def queue_simulation_run(
         memory_embedding_model=memory_embedding_model,
         reflection_enabled=reflection_effective,
         active_counts_per_round=active_counts_q,
+        likert_eligible_per_round=likert_eligible_q,
     )
     run_warnings.extend(preflight_est.warnings)
 

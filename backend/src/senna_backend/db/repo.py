@@ -1111,6 +1111,7 @@ async def get_recent_interactions(
     last_k: int,
     before_round: int | None = None,
     exclude_agent_id: str | None = None,
+    include_tier3: bool = False,
 ) -> list[dict[str, Any]]:
     clauses = ["simulation_id = ?"]
     params: list[Any] = [simulation_id]
@@ -1120,6 +1121,8 @@ async def get_recent_interactions(
     if exclude_agent_id is not None:
         clauses.append("agent_id != ?")
         params.append(exclude_agent_id)
+    if not include_tier3:
+        clauses.append("(fidelity_tier IS NULL OR fidelity_tier != 3)")
     where_sql = " AND ".join(clauses)
     async with aiosqlite.connect(sqlite_path) as db:
         cursor = await db.execute(
@@ -2239,15 +2242,19 @@ async def get_turns_for_round(
     *,
     simulation_id: str,
     round_number: int,
+    include_tier3: bool = True,
 ) -> list[dict[str, Any]]:
     """Return all agent turns for a specific round, ordered by turn_index ascending."""
+    tier_clause = ""
+    if not include_tier3:
+        tier_clause = " AND (fidelity_tier IS NULL OR fidelity_tier != 3)"
     async with aiosqlite.connect(sqlite_path) as db:
         cursor = await db.execute(
-            """
+            f"""
             SELECT turn_index, agent_id, agent_name, agent_role,
                    interaction_type, target_agent_name, raw_response
             FROM agent_turns
-            WHERE simulation_id = ? AND round_number = ?
+            WHERE simulation_id = ? AND round_number = ?{tier_clause}
             ORDER BY turn_index ASC;
             """,
             (simulation_id, round_number),
@@ -2271,13 +2278,17 @@ async def get_agent_turns_for_rater(
     sqlite_path: str,
     *,
     simulation_id: str,
+    include_tier3: bool = False,
 ) -> list[dict[str, Any]]:
+    tier_clause = ""
+    if not include_tier3:
+        tier_clause = " AND (fidelity_tier IS NULL OR fidelity_tier != 3)"
     async with aiosqlite.connect(sqlite_path) as db:
         cursor = await db.execute(
-            """
+            f"""
             SELECT round_number, turn_index, agent_id, agent_name, agent_role, raw_response
             FROM agent_turns
-            WHERE simulation_id = ?
+            WHERE simulation_id = ?{tier_clause}
             ORDER BY round_number ASC, turn_index ASC;
             """,
             (simulation_id,),

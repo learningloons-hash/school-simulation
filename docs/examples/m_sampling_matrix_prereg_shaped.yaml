@@ -30,7 +30,7 @@ cells:
   - {cell_id: rq1_single_author, case: case_horizon_15, run_arm: single_author_baseline, sampling_strategy: full_census, replicates: all}
   - {cell_id: rq2_census, case: case_horizon_20, run_arm: simulation, sampling_strategy: full_census, replicates: all}
   - {cell_id: rq2_single_author, case: case_horizon_20, run_arm: single_author_baseline, sampling_strategy: full_census, replicates: all}
-  - {cell_id: rq2_hybrid_check, case: case_horizon_20, run_arm: simulation, sampling_strategy: hybrid_core_remainder, replicates: [0, 1]}
+  - {cell_id: rq2_hybrid_check, case: case_horizon_20, run_arm: simulation, sampling_strategy: hybrid_core_remainder, remainder_count: 5, replicates: [0, 1]}
   - {cell_id: rq2_role_stratified, case: case_horizon_20, run_arm: simulation, sampling_strategy: role_stratified_inclusion, inclusion_size: 10, replicates: all}
   - {cell_id: rq2_network_priority, case: case_horizon_20, run_arm: simulation, sampling_strategy: network_priority, inclusion_size: 10, replicates: all}
   - {cell_id: rq2_random_inclusion, case: case_horizon_20, run_arm: simulation, sampling_strategy: random_inclusion, inclusion_size: 10, replicates: all}

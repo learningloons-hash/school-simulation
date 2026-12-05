@@ -17,6 +17,7 @@ Update it at the end of each iteration gate.
 - **M-BASELINE:** merged (`main` @ `a9bb4e2`, PR #22).
 - **M5:** merged to `main` @ `afb91d7` — spend guard; [`HANDOFF_SENNA_M5.md`](handoffs/HANDOFF_SENNA_M5.md).
 - **M-SAMPLING (in flight):** branch `m-sampling` — M2 inclusion + study matrix; [`HANDOFF_SENNA_M_SAMPLING.md`](handoffs/HANDOFF_SENNA_M_SAMPLING.md).
+- **M4 + hybrid visibility:** builder branch `m4-hybrid-visibility` — Likert skip, anchor fail-closed, Tier-3 context filter, matrix hybrid `remainder_count`; [`HANDOFF_SENNA_M4.md`](handoffs/HANDOFF_SENNA_M4.md).
 - Last update date: **2026-12-04** (M5 builder pass).
 - Last verified: adoption_momentum round-1 null slice + validity harness tests (see Gate Evidence).
 

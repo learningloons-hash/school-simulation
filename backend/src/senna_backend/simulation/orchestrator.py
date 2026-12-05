@@ -42,13 +42,16 @@ from senna_backend.llm.context_clip import clip_memory_lines, clip_recent_intera
 from senna_backend.llm.state_parse import resolve_state_from_response
 from senna_backend.llm.likert_parse import resolve_likert_per_indicator
 from senna_backend.simulation.likert import (
+    LikertAnchorMissingError,
     build_likert_self_report_prompt,
     compute_divergence,
     format_likert_visible_history,
     float_value_for_indicator,
+    likert_eligible_agents,
     resolve_likert_anchor_labels,
     resolve_likert_indicators,
 )
+from senna_backend.simulation.remainder import is_synthetic_remainder_persona
 from senna_backend.rag.memory_index import embed_situation, embed_turn, memory_embed_api_call_count, reset_memory_embed_api_call_count
 from senna_backend.rag.retrieve import retrieve_top_k, snippets_for_prompt
 from senna_backend.simulation.memory_retrieval import (
@@ -470,14 +473,9 @@ async def _collect_round_end_likert(
             continue
         missing = [ind for ind in agent_indicators if len(anchor_labels.get(ind, ())) != 6]
         if missing:
-            logger.warning(
-                "likert_skip simulation_id=%s round=%s agent=%s missing anchors for %s",
-                simulation_id[:12],
-                round_number,
-                agent.agent_id,
-                missing,
+            raise LikertAnchorMissingError(
+                f"likert_anchor_missing: agent {agent.agent_id} missing anchors for {missing!r}"
             )
-            continue
 
         recent_raw = await get_recent_interactions(
             sqlite_path,
@@ -840,12 +838,15 @@ async def run_simulation_task(
     )
     agents_by_id = {a.agent_id: (a.name, a.role) for a in agents}
     if roster_windowing:
+        agents_for_roster_export = [
+            a for a in agents if not is_synthetic_remainder_persona(a.persona)
+        ]
         await merge_simulation_config_snapshot(
             sqlite_path,
             simulation_id=simulation_id,
             updates={
                 "roster_windows": roster_windows_config_snapshot(
-                    agents=agents,
+                    agents=agents_for_roster_export,
                     windows=activity_windows,
                     roster_cfg=roster_windows_cfg,
                     handover_notes=handover_notes_by_agent,
@@ -960,6 +961,14 @@ async def run_simulation_task(
         # Apply IAD turn order policy (hierarchical sorts by role_level)
         round_agents = apply_turn_order(round_agents, interaction_policy)
         spoke_ids = frozenset(a.agent_id for a in round_agents)
+
+        llm_speakers_round = [
+            a for a in round_agents if int(a.fidelity_tier or 1) != 3
+        ]
+        llm_roster = [a for a in agents if int(a.fidelity_tier or 1) != 3]
+        llm_turn_index_by_agent = {
+            a.agent_id: idx for idx, a in enumerate(llm_speakers_round, start=1)
+        }
 
         # Pre-assign turn indices BEFORE parallel dispatch so interaction plans are deterministic.
         turn_assignments: list[tuple[int, AgentInstance]] = list(enumerate(round_agents, start=1))
@@ -1126,16 +1135,26 @@ async def run_simulation_task(
             """
             async with sem:
                 turn_start = time.perf_counter()
-                interaction_plan = _build_interaction_plan(
-                    round_agents, round_number, turn_index, policy=interaction_policy
-                )
-                state = agent_states[agent.agent_id]
                 tier_raw = agent.fidelity_tier or 1
                 try:
                     tr = int(tier_raw)
                 except (TypeError, ValueError):
                     tr = 1
                 tier = tr if tr in (1, 2, 3) else 1
+
+                if tier == 3:
+                    interaction_plan = _build_interaction_plan(
+                        round_agents, round_number, turn_index, policy=interaction_policy
+                    )
+                else:
+                    llm_idx = llm_turn_index_by_agent[agent.agent_id]
+                    interaction_plan = _build_interaction_plan(
+                        llm_speakers_round,
+                        round_number,
+                        llm_idx,
+                        policy=interaction_policy,
+                    )
+                state = agent_states[agent.agent_id]
 
                 # Iteration 23-24: Tier 3 — no LLM; transcript marker only; state unchanged (real heuristic in Iter 24).
                 if tier == 3:
@@ -1186,13 +1205,14 @@ async def run_simulation_task(
                         )
                     return _TurnOutcome(False, 0, 0)
 
+                llm_turn_idx = llm_turn_index_by_agent[agent.agent_id]
                 interaction_last_k = compute_interaction_last_k(
-                    turn_index=turn_index,
+                    turn_index=llm_turn_idx,
                     round_number=round_number,
                     sim_mode=sim_mode,
                     working_memory_last_k=working_memory_last_k,
-                    round_agents_len=len(round_agents),
-                    full_roster_len=len(agents),
+                    round_agents_len=len(llm_speakers_round),
+                    full_roster_len=len(llm_roster),
                 )
 
                 # Tier 2: shorter peer / memory context (Iteration 23).
@@ -1828,13 +1848,12 @@ async def run_simulation_task(
             )
 
         if likert_self_report_enabled:
-            likert_agent_list = agents
-            if roster_windowing:
-                likert_agent_list = [
-                    a
-                    for a in agents
-                    if is_active(activity_windows[a.agent_id], round_number)
-                ]
+            likert_agent_list = likert_eligible_agents(
+                agents,
+                round_number,
+                activity_windows if roster_windowing else None,
+                roster_windowing,
+            )
             likert_in, likert_out = await _collect_round_end_likert(
                 sqlite_path=sqlite_path,
                 simulation_id=simulation_id,
@@ -1954,6 +1973,7 @@ async def run_simulation_task(
                 sqlite_path,
                 simulation_id=simulation_id,
                 round_number=round_number,
+                include_tier3=False,
             )
             summary_text = build_round_summary(
                 round_number=round_number,

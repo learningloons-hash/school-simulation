@@ -122,6 +122,11 @@ def prepare_run_roster(
         )
 
     if remainder_personas:
+        strat_norm = (sampling_strategy or "").strip().lower().replace("-", "_")
+        if strat_norm != "hybrid_core_remainder":
+            raise ValueError(
+                "remainder personas are only valid with sampling_strategy hybrid_core_remainder"
+            )
         core_len = len(personas_core)
         rem_slots = list(range(core_len, core_len + len(remainder_personas)))
         personas = personas + list(remainder_personas)
