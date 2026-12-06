@@ -1,0 +1,15 @@
+{
+ "_generated_from": "main @ 74824e2 (m4-tests worktree, product code unmodified)",
+ "single_author": {
+  "total_speaking_turns": 135,
+  "llm_turns": 15,
+  "heuristic_turns": 0,
+  "anthropic_llm_turns": 15,
+  "openai_compatible_llm_turns": 0,
+  "estimated_input_tokens": 192375,
+  "estimated_output_tokens": 69120,
+  "estimated_cost_usd": 1.0759,
+  "context_window": 200000,
+  "context_pressure_ratio": 0.1416
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "_generated_from": "main @ 74824e2 (m4-tests worktree, product code unmodified)",
+ "skip_gate_callers": [
+  [
+   "backend/src/senna_backend/api/experiments.py",
+   "create_experiment_endpoint"
+  ],
+  [
+   "scripts/run_single_author_baseline.py",
+   "_main_async"
+  ]
+ ]
+}

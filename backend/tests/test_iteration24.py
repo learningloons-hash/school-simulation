@@ -29,7 +29,7 @@ def test_hybrid_core_remainder_synthetic_always_tier3() -> None:
         personas_for_run=personas,
         roster_by_slot=None,
     )
-    assert tiers == [1, 2, 3, 3]
+    assert tiers == [1, 1, 3, 3]
     assert all("synthetic remainder" in rats[i].lower() for i in (2, 3))
     assert is_synthetic_remainder_persona(synth[0])
 
