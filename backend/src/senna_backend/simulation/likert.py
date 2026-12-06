@@ -21,15 +21,33 @@ _LIKERT_HISTORY_MAX_CHARS = 8000
 _STATE_BLOCK = re.compile(r"<state>.*?</state>", re.DOTALL | re.IGNORECASE)
 
 
+class LikertAnchorMissingError(Exception):
+    """Raised when Likert is on but anchors are missing or malformed for an eligible agent."""
+
+
+def _labels_valid(labels: Any) -> bool:
+    if not isinstance(labels, list) or len(labels) != 6:
+        return False
+    return all(isinstance(x, str) and str(x).strip() for x in labels)
+
+
 def parse_anchor_labels(raw: Any) -> dict[str, tuple[str, ...]]:
+    valid, _invalid = parse_anchor_labels_with_invalid(raw)
+    return valid
+
+
+def parse_anchor_labels_with_invalid(raw: Any) -> tuple[dict[str, tuple[str, ...]], tuple[str, ...]]:
     if not isinstance(raw, dict):
-        return {}
+        return {}, ()
     out: dict[str, tuple[str, ...]] = {}
+    invalid: list[str] = []
     for key, labels in raw.items():
-        if not isinstance(labels, list) or len(labels) != 6:
+        name = str(key)
+        if not _labels_valid(labels):
+            invalid.append(name)
             continue
-        out[str(key)] = tuple(str(x) for x in labels)
-    return out
+        out[name] = tuple(str(x) for x in labels)
+    return out, tuple(invalid)
 
 
 def resolve_likert_anchor_labels(
@@ -37,7 +55,10 @@ def resolve_likert_anchor_labels(
     persona: PersonaTemplate,
 ) -> dict[str, tuple[str, ...]]:
     merged = dict(scenario.likert_anchor_labels)
-    merged.update(parse_anchor_labels(getattr(persona, "likert_anchor_labels", None) or {}))
+    persona_valid, _ = parse_anchor_labels_with_invalid(
+        getattr(persona, "likert_anchor_labels", None) or {}
+    )
+    merged.update(persona_valid)
     return merged
 
 
@@ -53,6 +74,139 @@ def resolve_likert_enabled(*, request_flag: bool | None, scenario: ScenarioConfi
     if request_flag is not None:
         return request_flag
     return bool(scenario.likert_self_report_enabled)
+
+
+def _merged_invalid_constructs(scenario: ScenarioConfig, persona: PersonaTemplate) -> set[str]:
+    invalid = set(scenario.likert_anchor_invalid)
+    invalid.update(getattr(persona, "likert_anchor_invalid", ()) or ())
+    return invalid
+
+
+def _agent_active_in_any_round(
+    agent_id: str,
+    *,
+    total_rounds: int,
+    activity_windows: dict[str, Any] | None,
+    roster_windowing: bool,
+) -> bool:
+    if not roster_windowing or not activity_windows:
+        return True
+    from senna_backend.simulation.roster_windows import ActivityWindow, is_active
+
+    window = activity_windows.get(agent_id)
+    if window is None:
+        return True
+    if not isinstance(window, ActivityWindow):
+        return True
+    return any(is_active(window, r) for r in range(1, max(1, int(total_rounds)) + 1))
+
+
+def likert_eligible_agents(
+    agents: list[Any],
+    round_number: int,
+    activity_windows: dict[str, Any] | None,
+    roster_windowing: bool,
+) -> list[Any]:
+    """Non-Tier-3 agents active in ``round_number`` (M4 Likert skip)."""
+    from senna_backend.simulation.roster_windows import ActivityWindow, is_active
+
+    eligible: list[Any] = []
+    for agent in agents:
+        tier = int(getattr(agent, "fidelity_tier", None) or 1)
+        if tier == 3:
+            continue
+        if roster_windowing and activity_windows:
+            window = activity_windows.get(agent.agent_id)
+            if isinstance(window, ActivityWindow) and not is_active(window, round_number):
+                continue
+        eligible.append(agent)
+    return eligible
+
+
+def validate_likert_anchors(
+    scenario: ScenarioConfig,
+    personas: list[PersonaTemplate],
+    tiers: list[int],
+    *,
+    total_rounds: int,
+    agent_ids: list[str] | None = None,
+    activity_windows: dict[str, Any] | None = None,
+    roster_windowing: bool = False,
+) -> None:
+    """Fail closed when any Likert-eligible agent lacks valid anchors (M4)."""
+    if agent_ids is None or len(agent_ids) != len(personas):
+        agent_ids = [f"{p.persona_id}_{i:03d}" for i, p in enumerate(personas)]
+    problems: list[str] = []
+    for i, persona in enumerate(personas):
+        tier = int(tiers[i] if i < len(tiers) else 1)
+        if tier == 3:
+            continue
+        agent_id = agent_ids[i]
+        if not _agent_active_in_any_round(
+            agent_id,
+            total_rounds=total_rounds,
+            activity_windows=activity_windows,
+            roster_windowing=roster_windowing,
+        ):
+            continue
+        invalid = _merged_invalid_constructs(scenario, persona)
+        if invalid:
+            problems.append(
+                f"agent {agent_id}: malformed construct(s) {sorted(invalid)!r}"
+            )
+            continue
+        anchor_labels = resolve_likert_anchor_labels(scenario, persona)
+        indicators = resolve_likert_indicators(anchor_labels)
+        if not anchor_labels:
+            problems.append(f"agent {agent_id}: no likert anchors")
+            continue
+        missing = [ind for ind in indicators if len(anchor_labels.get(ind, ())) != 6]
+        if missing:
+            problems.append(f"agent {agent_id}: missing or incomplete anchors for {missing!r}")
+    if problems:
+        raise LikertAnchorMissingError("likert_anchor_missing: " + "; ".join(problems))
+
+
+def compute_likert_eligible_per_round(
+    personas: list[PersonaTemplate],
+    tier_list: list[int],
+    total_rounds: int,
+    *,
+    roster_slot_indices: list[int] | None = None,
+    allow_empty_active_rounds: bool = False,
+) -> list[int] | None:
+    """Per-round count of active non-Tier-3 agents for preflight; None when windowing inactive."""
+    from senna_backend.simulation.roster_windows import (
+        active_agent_ids_for_round,
+        resolve_activity_windows,
+        windowing_active,
+    )
+
+    if not personas:
+        return None
+    if roster_slot_indices is not None and len(roster_slot_indices) == len(personas):
+        agent_ids = [
+            f"{personas[i].persona_id}_{roster_slot_indices[i]:03d}" for i in range(len(personas))
+        ]
+    else:
+        agent_ids = [f"{p.persona_id}_{i:03d}" for i, p in enumerate(personas)]
+    non_t3_ids = {
+        agent_ids[i] for i, t in enumerate(tier_list) if int(t) != 3 and i < len(agent_ids)
+    }
+    windows, _warnings = resolve_activity_windows(
+        agent_ids,
+        personas,
+        total_rounds,
+        allow_empty_active_rounds=allow_empty_active_rounds,
+    )
+    if not windowing_active(windows, total_rounds):
+        return None
+    rounds = max(1, int(total_rounds))
+    counts: list[int] = []
+    for r in range(1, rounds + 1):
+        active = active_agent_ids_for_round(windows, agent_ids, r)
+        counts.append(sum(1 for aid in active if aid in non_t3_ids))
+    return counts
 
 
 def float_value_for_indicator(indicator: str, state: Any) -> float | None:

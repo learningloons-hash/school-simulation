@@ -91,43 +91,18 @@ def _hybrid_core_remainder_for_indices(
     personas: list[PersonaTemplate],
     indices: list[int],
 ) -> dict[int, tuple[int, str]]:
-    """Tier 1 = lowest role_level band; Tier 2 = second band; Tier 3 = rest + synthetic remainders.
-
-    Uses only ``role_level`` (no hardcoded role names). Synthetic personas are always Tier 3.
-    """
+    """Documented core actors are Tier 1; synthetic remainders are Tier 3 (M4 hybrid visibility)."""
     if not indices:
         return {}
     out: dict[int, tuple[int, str]] = {}
-    core_idx = [i for i in indices if not is_synthetic_remainder_persona(personas[i])]
     for i in indices:
         if is_synthetic_remainder_persona(personas[i]):
             out[i] = (3, "hybrid_core_remainder: synthetic remainder agent (Tier 3)")
-
-    if not core_idx:
-        return out
-
-    distinct_levels = sorted({personas[i].role_level for i in core_idx})
-    nlv = len(distinct_levels)
-
-    def tier_for_level(lvl: int) -> int:
-        if nlv == 1:
-            return 1
-        if nlv == 2:
-            return 1 if lvl == distinct_levels[0] else 2
-        # Three or more distinct levels → map to three bands.
-        if lvl == distinct_levels[0]:
-            return 1
-        if lvl == distinct_levels[1]:
-            return 2
-        return 3
-
-    for idx in core_idx:
-        lvl = personas[idx].role_level
-        t = tier_for_level(lvl)
-        out[idx] = (
-            t,
-            f"hybrid_core_remainder: role_level {lvl} → Tier {t} (bands={distinct_levels!r})",
-        )
+        else:
+            out[i] = (
+                1,
+                "hybrid_core_remainder: documented core actor (Tier 1; role_level banding removed)",
+            )
     return out
 
 
@@ -241,15 +216,20 @@ def compute_fidelity_tiers(
     roster = roster_by_slot or {}
 
     need_strategy: list[int] = []
+    strat = (sampling_strategy or "full_census").strip().lower().replace("-", "_")
     for i in range(n):
         row = roster.get(i + 1)
         if row is not None and row.fidelity_tier is not None:
+            if strat == "hybrid_core_remainder" and row.fidelity_tier in (2, 3):
+                if not is_synthetic_remainder_persona(personas_for_run[i]):
+                    raise ValueError(
+                        f"hybrid_core_remainder: roster_csv fidelity_tier {row.fidelity_tier} "
+                        f"not allowed for documented core agent at slot {i + 1}"
+                    )
             tiers[i] = row.fidelity_tier
             rationales[i] = "roster_csv fidelity_tier override"
         else:
             need_strategy.append(i)
-
-    strat = (sampling_strategy or "full_census").strip().lower().replace("-", "_")
     if strat == "full_census":
         for i in need_strategy:
             tiers[i] = 1

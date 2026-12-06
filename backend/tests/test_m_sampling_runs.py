@@ -44,6 +44,9 @@ def test_S1_census_and_legacy_strategies_match_afb91d7_golden(monkeypatch, tmp_p
     for strat in LEGACY_STRATEGIES:
         assert got[strat]["has_inclusion_draw"] is False, f"{strat}: config_snapshot has inclusion_draw"
         assert got[strat]["sampling_audit"] == golden[strat]["sampling_audit"], f"{strat}: sampling_audit differs from afb91d7"
+        # M4 spec §5.5 / DEV-11: role_stratified, network_centrality and posture_maxvar speaking-order /
+        # reply-target goldens updated for the intended non-Tier-3 interaction plan (role_stratified from
+        # 17f201b; network_centrality and posture_maxvar from 0cf0d34). full_census unchanged.
         assert got[strat]["speaking_order"] == golden[strat]["speaking_order"], f"{strat}: speaking order differs from afb91d7"
 
 

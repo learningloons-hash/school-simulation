@@ -78,6 +78,7 @@ def estimate_run_preflight(
     run_arm: str = "simulation",
     single_author_max_tokens: int | None = None,
     active_counts_per_round: list[int] | None = None,
+    likert_eligible_per_round: list[int] | None = None,
     likert_self_report_enabled: bool = False,
     importance_scoring_enabled: bool = False,
     importance_scoring_mode: str = "per_turn",
@@ -130,7 +131,14 @@ def estimate_run_preflight(
                 else:
                     llm_turns += 1
 
-        likert_llm_turns = rounds * agents if likert_self_report_enabled and agents > 0 else 0
+        if likert_self_report_enabled and agents > 0:
+            if likert_eligible_per_round is not None:
+                likert_llm_turns = sum(int(x) for x in likert_eligible_per_round)
+            else:
+                non_t3_agents = sum(1 for t in tiers if int(t) != 3)
+                likert_llm_turns = rounds * non_t3_agents
+        else:
+            likert_llm_turns = 0
         llm_turns += likert_llm_turns
 
     if arm != "single_author_baseline" and importance_scoring_enabled and llm_turns > 0:
@@ -308,7 +316,17 @@ def estimate_run_preflight(
                     )
             adj_cost = round(adj_cost, 4)
         else:
-            likert_adj = sum(counts) if likert_self_report_enabled else 0
+            if likert_self_report_enabled:
+                if likert_eligible_per_round is not None:
+                    likert_adj = sum(int(x) for x in likert_eligible_per_round)
+                else:
+                    non_t3 = sum(1 for t in tiers if int(t) != 3)
+                    if non_t3 == agents:
+                        likert_adj = sum(counts)
+                    else:
+                        likert_adj = rounds * non_t3
+            else:
+                likert_adj = 0
             adj_llm = speaking_adj + likert_adj
             if importance_scoring_enabled and adj_llm > 0:
                 mode = (importance_scoring_mode or "per_turn").strip().lower()

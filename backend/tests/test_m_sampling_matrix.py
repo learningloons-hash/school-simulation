@@ -564,24 +564,31 @@ def test_M9_skip_completed_resumes_without_rerunning(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# M10 — hybrid cells costed in dry run, refused at execute
+# M10 — hybrid cells costed in dry run, executed through the batch gate (post-M4, spec M4 §5.7 / M4-T29)
 # ---------------------------------------------------------------------------
 
 
-def test_M10_hybrid_cell_costed_then_refused_hybrid_requires_m4(monkeypatch, tmp_path):
+def test_M10_hybrid_cell_costed_then_executes_through_gate(monkeypatch, tmp_path):
     fake = _paid_setup(monkeypatch)
+    sizes = _wrap_batch_gate(monkeypatch)
     with api_client() as c:
         case = _small_case(c, tmp_path)
-    cells = [{"cell_id": "c_hybrid", "case": "case_s", "run_arm": "simulation", "sampling_strategy": "hybrid_core_remainder", "replicates": [0]}]
+    cells = [{"cell_id": "c_hybrid", "case": "case_s", "run_arm": "simulation", "sampling_strategy": "hybrid_core_remainder", "remainder_count": 5, "replicates": [0]}]
     path = write_matrix(tmp_path, cases={"case_s": case}, cells=cells, replicate_ids=[9101])
     d = _dry(path, "--study-label", LABEL)
     assert d.code in (0, 2), d.text[:1500]
     assert "c_hybrid" in d.text
     sha = matrix_sha_from(d.text)
     r = _execute(path, sha)
-    assert r.code != 0
-    assert "hybrid_requires_m4" in r.text, r.text[:1500]
-    assert fake.calls == [] and db_count("simulation_runs") == 0
+    assert "hybrid_requires_m4" not in r.text, r.text[:1500]
+    assert r.code == 0, f"execute exit {r.code}\n{r.text[:1500]}"
+    assert sizes == [1], f"hybrid batch did not go through gate_batch_or_refuse once: {sizes}"
+    snaps = run_snapshots()
+    assert len(snaps) == 1 and snaps[0]["status"] == "completed", [(s["status"], s.get("failure_reason")) for s in snaps]
+    assert snaps[0]["config_snapshot"]["matrix"]["cell_id"] == "c_hybrid"
+    assert snaps[0]["config_snapshot"].get("synthetic_remainder_count") == 5
+    assert fake.calls, "paid hybrid run made no (fake) HTTP call"
+    assert {s["id"] for s in snaps} <= {e["simulation_id"] for e in ledger_events("reserve")}, "hybrid run not reserved"
 
 
 # ---------------------------------------------------------------------------
