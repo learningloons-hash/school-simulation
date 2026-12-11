@@ -1,0 +1,54 @@
+scenario_id: m_anchors_case
+name: Invented timetable case
+policy_events:
+  1: 'Round one bulletin: the shared timetable trial begins.'
+  2: 'Round two bulletin: staff review the first week of the trial.'
+context:
+  setting: An invented secondary school trying a shared timetable.
+likert_self_report_enabled: true
+likert_anchor_labels:
+  support:
+  - firmly against
+  - against
+  - leaning against
+  - leaning for
+  - for
+  - firmly for
+  resistance:
+  - firmly against
+  - against
+  - leaning against
+  - leaning for
+  - for
+  - firmly for
+  workload_stress:
+  - firmly against
+  - against
+  - leaning against
+  - leaning for
+  - for
+  - firmly for
+personas:
+- persona_id: actor_00
+  role: Lead Planner
+  name: Avery Quillon
+  role_level: 1
+  style_cues: Speaks with measured warmth and asks direct questions.
+  attitudes:
+    view: Sees the timetable trial as a careful first step toward shared planning.
+  personal_history:
+    move: Joined the staff after a long stint in a rural district office.
+- persona_id: actor_01
+  role: Year Mentor
+  name: Bryn Tolliver
+  role_level: 2
+  style_cues: Prefers written notes and checks every figure twice.
+  beliefs:
+    stance: Doubts that extra meetings will lighten the marking load.
+  identity:
+    subject: Teaches an invented geography course.
+- persona_id: actor_02
+  role: Staff Member
+  name: Staff Member
+  role_level: 3
+  style_cues: Speaks briefly and stays with the agreed agenda.

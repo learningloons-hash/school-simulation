@@ -1,0 +1,131 @@
+schema: senna.fixture_provenance/1
+fixture: own_fixture.yaml
+sources:
+  src_a:
+    reference: Synthetic, A. (2001). A fictional source for tests. Synthetic Journal, 1(1), 1–20.
+    pages:
+    - 1
+    - 20
+role_class_style_template: Speaks briefly and stays with the agreed agenda.
+scenario_fields:
+  context.setting:
+    basis: paraphrase
+    cite:
+    - source: src_a
+      loc: p. 2
+personas:
+  actor_00:
+    kind: individual
+    fields:
+      role:
+        basis: paraphrase
+        cite:
+        - source: src_a
+          loc: p. 3
+      name:
+        basis: verbatim
+        cite:
+        - source: src_a
+          loc: p. 3
+      role_level:
+        basis: inferred_from_table
+        cite:
+        - source: src_a
+          loc: Table 1
+      style_cues:
+        basis: paraphrase
+        cite:
+        - source: src_a
+          loc: p. 4
+      attitudes.view:
+        basis: paraphrase
+        cite:
+        - source: src_a
+          loc: pp. 5–6
+      personal_history.move:
+        basis: paraphrase
+        cite:
+        - source: src_a
+          loc: Method section
+    anchors:
+    - id: a1
+      type: quotation
+      field: attitudes.view
+      quote: a careful first step toward shared planning
+      cite:
+        source: src_a
+        loc: pp. 5–6
+    - id: a2
+      type: bio_fact
+      field: personal_history.move
+      fact_key: joined_from
+      value: a rural district office
+      cite:
+        source: src_a
+        loc: Method section
+  actor_01:
+    kind: individual
+    fields:
+      role:
+        basis: paraphrase
+        cite:
+        - source: src_a
+          loc: p. 3
+      name:
+        basis: verbatim
+        cite:
+        - source: src_a
+          loc: p. 3
+      role_level:
+        basis: inferred_from_table
+        cite:
+        - source: src_a
+          loc: Table 1
+      style_cues:
+        basis: paraphrase
+        cite:
+        - source: src_a
+          loc: p. 4
+      beliefs.stance:
+        basis: paraphrase
+        cite:
+        - source: src_a
+          loc: p. 8
+      identity.subject:
+        basis: inferred_from_table
+        cite:
+        - source: src_a
+          loc: Table 1
+    anchors:
+    - id: b1
+      type: quotation
+      field: beliefs.stance
+      quote: extra meetings will lighten the marking load
+      cite:
+        source: src_a
+        loc: p. 8
+    - id: b2
+      type: bio_fact
+      field: identity.subject
+      fact_key: subject
+      value: an invented geography course
+      cite:
+        source: src_a
+        loc: Table 1
+  actor_02:
+    kind: role_class
+    fields:
+      role:
+        basis: paraphrase
+        cite:
+        - source: src_a
+          loc: p. 7
+      name:
+        basis: scenario_construct
+      role_level:
+        basis: inferred_from_table
+        cite:
+        - source: src_a
+          loc: Table 1
+      style_cues:
+        basis: frozen_template

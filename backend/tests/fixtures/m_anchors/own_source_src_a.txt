@@ -1,0 +1,4 @@
+Synthetic extract for tests only (fictional source src_a).
+Page 3. Avery Quillon led the planning team. Bryn Tolliver mentored one year group.
+Page 5. Avery Quillon called the timetable trial a careful first step toward shared planning.
+Page 8. Bryn Tolliver said: "I doubt that extra meetings will lighten the marking load."
