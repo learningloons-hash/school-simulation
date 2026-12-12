@@ -1,7 +1,7 @@
 # HANDOFF: Senna M-ANCHORS — fixture-hygiene freeze gate
 
 **Branch:** `m-anchors` (from `main` @ `00e2dff`)  
-**Spec:** v3 on branch `m-anchors-spec` — `docs/research/M_ANCHORS_SPEC.md` (not re-added in builder PR)  
+**Spec:** M-ANCHORS v3 text lives on branch `m-anchors-spec` as `docs/research/M_ANCHORS_SPEC.md` (branch not pushed to origin yet; spec file is **not** part of PR #30)  
 **Tests:** independent branch `m-anchors-tests` (builder does not edit `backend/tests/`)
 
 ## Delivered

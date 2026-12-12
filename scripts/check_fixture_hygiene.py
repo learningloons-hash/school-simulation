@@ -62,10 +62,22 @@ def main(argv: list[str] | None = None) -> int:
         print("provenance file not found", file=sys.stderr)
         return 2
 
-    source_texts = None
+    source_texts: dict[str, str] | None = None
+    source_text_paths: dict[str, Path] | None = None
     if args.source_text:
         try:
-            source_texts = _parse_source_text_args(args.source_text)
+            source_texts = {}
+            source_text_paths = {}
+            for item in args.source_text:
+                if "=" not in item:
+                    raise ValueError("KEY=PATH")
+                key, path_s = item.split("=", 1)
+                key = key.strip()
+                path = Path(path_s)
+                if not key or not path.is_file():
+                    raise FileNotFoundError(path)
+                source_text_paths[key] = path
+                source_texts[key] = path.read_text(encoding="utf-8")
         except (ValueError, FileNotFoundError):
             print("invalid --source-text", file=sys.stderr)
             return 2
@@ -75,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             fixture,
             provenance,
             source_texts=source_texts,
+            source_text_paths=source_text_paths,
             contamination_list=args.contamination_list,
             network_csv=args.network_csv,
             roster_csv=args.roster_csv,

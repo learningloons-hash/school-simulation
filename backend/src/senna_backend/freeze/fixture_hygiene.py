@@ -236,78 +236,92 @@ def _load_yaml_mapping(path: Path) -> tuple[dict[str, Any], bytes]:
 
 
 def _alias_paths_in_personas(fixture_text: str) -> list[tuple[str, str]]:
-    """Return (persona_id, field_path) for alias/merge into persona fields."""
+    """Return (persona_id, field_path) for each alias/merge value under a persona mapping."""
     try:
         events = list(yaml.parse(fixture_text))
     except yaml.YAMLError as e:
         raise HygieneInputError("YAML syntax error in fixture") from e
     hits: list[tuple[str, str]] = []
-    seen: set[tuple[str, str]] = set()
+    struct: list[str] = []
     path: list[str] = []
-    in_personas = False
-    persona_depth = 0
-    current_persona: str | None = None
+    pending_key: str | None = None
+    persona_id: str | None = None
+    seq_next_index: list[int] = []
 
-    def record(field_path: str) -> None:
-        if not current_persona or not field_path:
-            return
-        key = (current_persona, field_path)
-        if key not in seen:
-            seen.add(key)
-            hits.append(key)
+    def field_path_for_alias() -> str:
+        if len(path) < 3 or path[0] != "personas" or not path[1].isdigit():
+            return ""
+        return ".".join(path[2:])
 
-    i = 0
-    while i < len(events):
-        ev = events[i]
-        name = type(ev).__name__
-        if name == "MappingStartEvent":
-            path.append("")
-            i += 1
+    def add_hit(field_path: str) -> None:
+        if persona_id and field_path:
+            hits.append((persona_id, field_path))
+
+    for ev in events:
+        kind = type(ev).__name__
+        if kind in ("StreamStartEvent", "StreamEndEvent", "DocumentStartEvent", "DocumentEndEvent"):
             continue
-        if name == "MappingEndEvent":
+        if kind == "MappingStartEvent":
+            if (
+                len(struct) >= 1
+                and struct[-1] == "seq"
+                and path == ["personas"]
+                and seq_next_index
+            ):
+                idx = seq_next_index[-1]
+                path.append(str(idx))
+                seq_next_index[-1] = idx + 1
+            struct.append("map")
+            if pending_key:
+                path.append(pending_key)
+                pending_key = None
+            continue
+        if kind == "MappingEndEvent":
+            if struct:
+                struct.pop()
             if path:
+                if len(path) == 2 and path[0] == "personas":
+                    persona_id = None
                 path.pop()
-            if persona_depth and len(path) < persona_depth:
-                persona_depth = 0
-                current_persona = None
-            i += 1
+            pending_key = None
             continue
-        if name == "SequenceStartEvent":
-            path.append("")
-            i += 1
+        if kind == "SequenceStartEvent":
+            struct.append("seq")
+            seq_next_index.append(0)
+            if pending_key:
+                path.append(pending_key)
+                pending_key = None
             continue
-        if name == "SequenceEndEvent":
-            if path:
+        if kind == "SequenceEndEvent":
+            if struct:
+                struct.pop()
+            if seq_next_index:
+                seq_next_index.pop()
+            if path and path[-1].isdigit():
                 path.pop()
-            i += 1
             continue
-        if name == "ScalarEvent":
-            key = ev.value
-            if path and path[-1] == "":
-                path[-1] = str(key)
-                if not in_personas and path == ["personas"]:
-                    in_personas = True
-                if in_personas and key == "persona_id" and persona_depth == 0:
-                    # next scalar in mapping is persona id value — handled below
-                    pass
-            elif in_personas and path and path[-1] == "persona_id":
-                current_persona = str(key)
-                persona_depth = len(path) - 1
-            elif in_personas and current_persona and path and path[-1] == "<<":
-                merge_path = ".".join(p for p in path[:-1] if p)
-                record(merge_path or "personas")
-            i += 1
+        if kind == "ScalarEvent":
+            if not struct or struct[-1] != "map":
+                continue
+            if pending_key is None:
+                pending_key = str(ev.value)
+                continue
+            if pending_key == "persona_id" and len(path) == 2 and path[0] == "personas":
+                persona_id = str(ev.value)
+            pending_key = None
             continue
-        if name == "AliasEvent":
-            if in_personas and current_persona:
-                field_path = ".".join(p for p in path if p)
-                if path and path[-1] == "":
-                    pass
-                elif path:
-                    record(field_path)
-            i += 1
+        if kind == "AliasEvent":
+            if pending_key == "<<":
+                parent = field_path_for_alias()
+                add_hit(f"{parent}.<<" if parent else "<<")
+                pending_key = None
+                continue
+            if pending_key:
+                path.append(pending_key)
+                add_hit(field_path_for_alias())
+                path.pop()
+                pending_key = None
             continue
-        i += 1
     return hits
 
 
@@ -628,9 +642,6 @@ def _collect_generator_text(
             for lab in labels:
                 out.append(("persona.likert_anchor_labels", pid, lab))
     if style_template:
-        for p in scenario.personas:
-            prov_kind = None  # scanned via style_cues values in fixture
-        # template is generator-visible when used as frozen_template style_cues
         for pr in doc.get("personas") or []:
             if isinstance(pr, dict) and pr.get("style_cues") == style_template:
                 out.append(("persona.style_cues", str(pr.get("persona_id")), style_template))
@@ -796,15 +807,17 @@ def _run_h0_persona_provenance_sync(
     return kinds
 
 
-def _check_network_csv(path: Path, ctx: _Ctx) -> str | None:
+def _check_network_csv(path: Path, ctx: _Ctx) -> str:
     try:
-        text = path.read_text(encoding="utf-8")
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
     except OSError as e:
         raise HygieneInputError(f"cannot read network CSV: {path}") from e
+    digest = _sha256_file(path)
     rows = list(csv.reader(text.splitlines()))
     if not rows:
         ctx.add(_Finding("H0", None, "network_csv", "network_csv_not_identity_free"))
-        return _sha256_bytes(text.encode("utf-8"))
+        return digest
     header = rows[0]
     if set(header) - ALLOWED_NETWORK_COLUMNS or len(header) != len(set(header)):
         ctx.add(_Finding("H0", None, "network_csv", "network_csv_not_identity_free"))
@@ -824,7 +837,7 @@ def _check_network_csv(path: Path, ctx: _Ctx) -> str | None:
                     float(row[wi])
                 except ValueError:
                     ctx.add(_Finding("H0", None, "network_csv", "network_csv_not_identity_free"))
-    return _sha256_bytes(text.encode("utf-8"))
+    return digest
 
 
 _FREEZE_WARN_CODES = frozenset(
@@ -1328,29 +1341,52 @@ def _run_h6(doc: dict[str, Any], persona_map: dict[str, dict[str, Any]], provena
     labels = doc.get("likert_anchor_labels") or {}
     if not isinstance(labels, dict):
         labels = {}
+    extra = provenance.get("extra_likert_constructs") or {}
+
+    def _check_likert_list(
+        lab_list: Any,
+        *,
+        persona_id: str | None,
+        construct: str,
+    ) -> None:
+        fp = f"likert_anchor_labels.{construct}"
+        if construct not in DEFAULT_LIKERT_CONSTRUCTS and construct not in extra:
+            ctx.add(_Finding("H6", persona_id, fp, "likert_extra_uncited"))
+        if not _labels_valid(lab_list):
+            ctx.add(_Finding("H6", persona_id, fp, "likert_labels_invalid"))
+            return
+        normed = [str(x).strip().casefold() for x in lab_list]
+        if len(set(normed)) != 6:
+            ctx.add(_Finding("H6", persona_id, fp, "likert_labels_not_distinct"))
+
     for construct in DEFAULT_LIKERT_CONSTRUCTS:
         if construct not in labels:
             ctx.add(_Finding("H6", None, f"likert_anchor_labels.{construct}", "likert_default_missing"))
-    all_constructs: dict[str, Any] = dict(labels)
+    for construct, val in labels.items():
+        if construct not in DEFAULT_LIKERT_CONSTRUCTS:
+            _check_likert_list(val, persona_id=None, construct=str(construct))
+        else:
+            if not _labels_valid(val):
+                ctx.add(
+                    _Finding("H6", None, f"likert_anchor_labels.{construct}", "likert_labels_invalid")
+                )
+            else:
+                normed = [str(x).strip().casefold() for x in val]
+                if len(set(normed)) != 6:
+                    ctx.add(
+                        _Finding(
+                            "H6",
+                            None,
+                            f"likert_anchor_labels.{construct}",
+                            "likert_labels_not_distinct",
+                        )
+                    )
     for pid, persona in persona_map.items():
         pl = persona.get("likert_anchor_labels")
-        if isinstance(pl, dict):
-            for k, v in pl.items():
-                all_constructs[f"persona:{pid}:{k}"] = v
-    extra = provenance.get("extra_likert_constructs") or {}
-    for name, val in all_constructs.items():
-        construct_name = name.split(":")[-1] if name.startswith("persona:") else name
-        if construct_name in DEFAULT_LIKERT_CONSTRUCTS:
-            pass
-        elif construct_name not in extra:
-            ctx.add(_Finding("H6", None, name, "likert_extra_uncited"))
-        lab_list = val
-        if not _labels_valid(lab_list):
-            ctx.add(_Finding("H6", None, name, "likert_labels_invalid"))
+        if not isinstance(pl, dict):
             continue
-        normed = [str(x).strip().casefold() for x in lab_list]
-        if len(set(normed)) != 6:
-            ctx.add(_Finding("H6", None, name, "likert_labels_not_distinct"))
+        for construct, val in pl.items():
+            _check_likert_list(val, persona_id=pid, construct=str(construct))
 
 
 def _sources_needing_extract(provenance: dict[str, Any]) -> set[str]:
@@ -1447,6 +1483,11 @@ def _run_h7(
 
 
 def _parse_contamination_list(path: Path) -> dict[str, Any]:
+    """Parse contamination list YAML.
+
+    Entries may use ``phrases: []`` (effectively empty for freeze); blank phrase strings,
+    missing ids/classes, or a wrong schema version remain input errors (exit 2).
+    """
     doc, _ = _load_yaml_mapping(path)
     if doc.get("schema") != CONTAMINATION_SCHEMA:
         raise HygieneInputError("unknown or absent contamination list schema version")
@@ -1464,10 +1505,11 @@ def _parse_contamination_list(path: Path) -> dict[str, Any]:
         if cls not in ("can_emerge", "given_as_input"):
             raise HygieneInputError("contamination list entry has unknown class")
         phrases = ent.get("phrases")
-        if not isinstance(phrases, list) or not phrases or not all(
-            isinstance(p, str) and p.strip() for p in phrases
-        ):
+        if not isinstance(phrases, list):
             raise HygieneInputError("contamination list entry phrases invalid")
+        for p in phrases:
+            if not isinstance(p, str) or not p.strip():
+                raise HygieneInputError("contamination list entry phrases invalid")
     return doc
 
 
@@ -1482,7 +1524,16 @@ def _run_h8(
     if contamination is None:
         if ctx.freeze:
             ctx.add(_Finding("H8", None, "contamination_list", "contamination_list_empty"))
-        # Default mode without a list: H8 skipped (T1 demo); T21 uses explicit empty-list paths.
+        else:
+            ctx.add(
+                _Finding(
+                    "H8",
+                    None,
+                    "contamination_list",
+                    "contamination_scan_skipped",
+                    is_warning=True,
+                )
+            )
         return
     entries = contamination.get("entries") or []
     has_can = any(
@@ -1535,6 +1586,7 @@ def check_fixture(
     provenance_path: str | Path,
     *,
     source_texts: dict[str, str] | None = None,
+    source_text_paths: dict[str, Path] | None = None,
     contamination_list: str | Path | None = None,
     network_csv: str | Path | None = None,
     roster_csv: str | Path | None = None,
@@ -1549,16 +1601,15 @@ def check_fixture(
         raise HygieneInputError(f"provenance not found: {provenance_path}")
 
     ctx = _Ctx(freeze=freeze)
-    sources_arg_provided = source_texts is not None
     source_texts = dict(source_texts or {})
+    source_text_paths = dict(source_text_paths or {})
 
+    fixture_sha = _sha256_file(fixture_path)
     fixture_text = fixture_path.read_text(encoding="utf-8")
-    fixture_bytes = fixture_text.encode("utf-8")
-    fixture_sha = _sha256_bytes(fixture_bytes)
     fixture_name = fixture_path.name
 
-    prov_doc, prov_bytes = _load_yaml_mapping(provenance_path)
-    prov_sha = _sha256_bytes(prov_bytes)
+    prov_doc, _prov_bytes = _load_yaml_mapping(provenance_path)
+    prov_sha = _sha256_file(provenance_path)
 
     try:
         doc = yaml.safe_load(fixture_text)
@@ -1613,8 +1664,14 @@ def check_fixture(
         )
 
     source_text_sha: dict[str, str] = {}
-    for key, content in source_texts.items():
-        source_text_sha[key] = _sha256_bytes(content.encode("utf-8"))
+    all_source_keys = set(source_texts) | set(source_text_paths)
+    for key in sorted(all_source_keys):
+        if key in source_text_paths:
+            source_text_sha[key] = _sha256_file(source_text_paths[key])
+            if key not in source_texts:
+                source_texts[key] = source_text_paths[key].read_text(encoding="utf-8")
+        elif key in source_texts:
+            source_text_sha[key] = _sha256_bytes(source_texts[key].encode("utf-8"))
 
     contamination_doc = None
     contamination_sha = None
@@ -1652,8 +1709,7 @@ def check_fixture(
             ctx=ctx,
         )
         _run_h6(doc, persona_map, provenance, ctx)
-        if sources_arg_provided or freeze:
-            _run_h7(provenance, persona_map, source_texts, ctx)
+        _run_h7(provenance, persona_map, source_texts, ctx)
         _run_h8(
             doc=doc,
             scenario=scenario,
