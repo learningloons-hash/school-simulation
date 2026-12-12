@@ -1,0 +1,215 @@
+schema: senna.fixture_provenance/1
+fixture: m_anchors_demo_fixture.yaml
+sources:
+  src_a:
+    reference: "Synthetic, A. (2001). A fictional source for tests. Synthetic Journal, 1(1), 1–20."
+    pages: [1, 20]
+    excluded_pages: [[15, 18]]
+    tables: [1, 2]
+    figures: [1]
+    sections: ["Method", "Setting"]
+role_class_style_template: "Speaks briefly and stays with the agreed agenda."
+scenario_fields:
+  context.setting:
+    basis: paraphrase
+    cite:
+      - source: src_a
+        loc: "Setting section"
+  groups:
+    basis: inferred_from_table
+    cite:
+      - source: src_a
+        loc: "Table 1"
+shared_by_design:
+  - id: sbd_demo_1
+    personas: [actor_02, actor_03]
+    field: identity.role_text
+    cite:
+      source: src_a
+      loc: "p. 7"
+common_attributes:
+  - id: ca_demo_1
+    personas: [actor_00, actor_01]
+    field: personal_history.subject
+    cite:
+      source: src_a
+      loc: "Table 1"
+personas:
+  actor_00:
+    kind: individual
+    fields:
+      role:
+        basis: verbatim
+        cite:
+          - source: src_a
+            loc: "p. 3"
+      name:
+        basis: verbatim
+        cite:
+          - source: src_a
+            loc: "p. 3"
+      role_level:
+        basis: inferred_from_table
+        cite:
+          - source: src_a
+            loc: "Table 1"
+      style_cues:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 4"
+      beliefs.planning_focus:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 4"
+      attitudes.view:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "pp. 5–6"
+      personal_history.move:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "Method section"
+      personal_history.subject:
+        basis: inferred_from_table
+        cite:
+          - source: src_a
+            loc: "Table 1"
+      identity.focus:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 3"
+      groups:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 3"
+    anchors:
+      - id: a1
+        type: quotation
+        field: attitudes.view
+        quote: teams kept the rhythm steady when plans shifted
+        cite:
+          source: src_a
+          loc: "pp. 5–6"
+      - id: a2
+        type: bio_fact
+        field: personal_history.move
+        fact_key: joined_year
+        value: 2018 cohort entry
+        cite:
+          source: src_a
+          loc: "Method section"
+  actor_01:
+    kind: individual
+    fields:
+      role:
+        basis: verbatim
+        cite:
+          - source: src_a
+            loc: "p. 3"
+      name:
+        basis: verbatim
+        cite:
+          - source: src_a
+            loc: "p. 9"
+      role_level:
+        basis: inferred_from_table
+        cite:
+          - source: src_a
+            loc: "Table 1"
+      style_cues:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 4"
+      attitudes.view:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 9"
+      personal_history.transfer:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 9"
+      personal_history.subject:
+        basis: inferred_from_table
+        cite:
+          - source: src_a
+            loc: "Table 1"
+      identity.focus:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 9"
+      groups:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 9"
+    anchors:
+      - id: b1
+        type: quotation
+        field: attitudes.view
+        quote: prefers explicit criteria before endorsing pilots
+        cite:
+          source: src_a
+          loc: "p. 9"
+      - id: b2
+        type: bio_fact
+        field: personal_history.transfer
+        fact_key: transfer_year
+        value: eastern hub in 2019
+        cite:
+          source: src_a
+          loc: "p. 9"
+  actor_02:
+    kind: role_class
+    fields:
+      role:
+        basis: verbatim
+        cite:
+          - source: src_a
+            loc: "p. 7"
+      name:
+        basis: scenario_construct
+      role_level:
+        basis: inferred_from_table
+        cite:
+          - source: src_a
+            loc: "Table 1"
+      style_cues:
+        basis: frozen_template
+      identity.role_text:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 7"
+  actor_03:
+    kind: role_class
+    fields:
+      role:
+        basis: verbatim
+        cite:
+          - source: src_a
+            loc: "p. 7"
+      name:
+        basis: scenario_construct
+      role_level:
+        basis: inferred_from_table
+        cite:
+          - source: src_a
+            loc: "Table 1"
+      style_cues:
+        basis: frozen_template
+      identity.role_text:
+        basis: paraphrase
+        cite:
+          - source: src_a
+            loc: "p. 7"
+extra_likert_constructs: {}

@@ -1,0 +1,10 @@
+schema: senna.contamination_list/1
+entries:
+  - id: prop_demo_can_emerge
+    class: can_emerge
+    phrases:
+      - "fictional proposition phrase alpha beta gamma delta epsilon zeta"
+  - id: prop_demo_given_input
+    class: given_as_input
+    phrases:
+      - "synthetic curriculum adjustment for the workshop track"
