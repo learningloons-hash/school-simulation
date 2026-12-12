@@ -92,10 +92,18 @@ def _t1_three_modes(mp: pytest.MonkeyPatch, fixture: Path, sidecar: Path, extrac
     r = run_cli(["--fixture", str(fixture), "--provenance", str(sidecar)])
     assert r.code == 0, r.summary()
     assert r.report is not None and r.report.get("passed") is True and V(r.report) == [], r.summary()
+    # Spec v3 conflict resolved 12 Dec 2026 (orchestrator for Mark Lee): §5.2 H7/H8 and T18/T21 win over
+    # T1's "exactly one warning". Without --source-text, H7 warns source_text_not_checked once per cited
+    # source needing an extract (one here: SRC_KEY); without a list, H8 warns contamination_scan_skipped once.
     ws = W(r.report)
-    assert len(ws) == 1, r.summary()
-    assert ws[0].get("check") == "H0" and ws[0].get("detail_code") == "synthetic_demographics_injected", r.summary()
-    assert ws[0].get("persona_id") is None
+    assert len(ws) == 3, r.summary()
+    assert sorted((w.get("check"), w.get("detail_code")) for w in ws) == [
+        ("H0", "synthetic_demographics_injected"),
+        ("H7", "source_text_not_checked"),
+        ("H8", "contamination_scan_skipped"),
+    ], r.summary()
+    h0 = [w for w in ws if w.get("check") == "H0"]
+    assert h0[0].get("persona_id") is None
 
     freeze_args = [
         "--fixture", str(fixture), "--provenance", str(sidecar),
