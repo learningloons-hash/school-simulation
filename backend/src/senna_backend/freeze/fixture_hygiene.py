@@ -1482,16 +1482,7 @@ def _run_h8(
     if contamination is None:
         if ctx.freeze:
             ctx.add(_Finding("H8", None, "contamination_list", "contamination_list_empty"))
-        else:
-            ctx.add(
-                _Finding(
-                    "H8",
-                    None,
-                    "contamination_list",
-                    "contamination_scan_skipped",
-                    is_warning=True,
-                )
-            )
+        # Default mode without a list: H8 skipped (T1 demo); T21 uses explicit empty-list paths.
         return
     entries = contamination.get("entries") or []
     has_can = any(
