@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from yaml import nodes
 
 from senna_backend.scenarios.registry import ScenarioConfig, scenario_from_mapping
 from senna_backend.scenarios.validate import list_allowed_corpus_paths, validate_scenario_document
@@ -235,93 +236,81 @@ def _load_yaml_mapping(path: Path) -> tuple[dict[str, Any], bytes]:
     return doc, raw
 
 
+def _scalar_key(node: nodes.Node) -> str | None:
+    if isinstance(node, nodes.ScalarNode):
+        return str(node.value)
+    return None
+
+
+def _persona_id_from_mapping(persona_map: nodes.MappingNode) -> str | None:
+    for key_node, value_node in persona_map.value:
+        if _scalar_key(key_node) == "persona_id" and isinstance(value_node, nodes.ScalarNode):
+            return str(value_node.value)
+    return None
+
+
+def _is_merge_key(key_node: nodes.Node) -> bool:
+    return isinstance(key_node, nodes.ScalarNode) and key_node.tag == "tag:yaml.org,2002:merge"
+
+
 def _alias_paths_in_personas(fixture_text: str) -> list[tuple[str, str]]:
-    """Return (persona_id, field_path) for each alias/merge value under a persona mapping."""
+    """Return (persona_id, field_path) for each YAML alias/merge under a persona."""
     try:
-        events = list(yaml.parse(fixture_text))
+        root = yaml.compose(fixture_text, Loader=yaml.SafeLoader)
     except yaml.YAMLError as e:
         raise HygieneInputError("YAML syntax error in fixture") from e
+    if root is None:
+        return []
+    if not isinstance(root, nodes.MappingNode):
+        return []
+
     hits: list[tuple[str, str]] = []
-    struct: list[str] = []
-    path: list[str] = []
-    pending_key: str | None = None
-    persona_id: str | None = None
-    seq_next_index: list[int] = []
+    visited: set[int] = set()
 
-    def field_path_for_alias() -> str:
-        if len(path) < 3 or path[0] != "personas" or not path[1].isdigit():
-            return ""
-        return ".".join(path[2:])
+    def walk_value(node: nodes.Node, path: list[str], persona_id: str | None) -> None:
+        nid = id(node)
+        if persona_id and path and nid in visited:
+            hits.append((persona_id, ".".join(path)))
+            return
+        if nid in visited:
+            return
+        visited.add(nid)
 
-    def add_hit(field_path: str) -> None:
-        if persona_id and field_path:
-            hits.append((persona_id, field_path))
+        if isinstance(node, nodes.MappingNode):
+            for key_node, value_node in node.value:
+                key = _scalar_key(key_node)
+                if key is None:
+                    continue
+                if _is_merge_key(key_node):
+                    if persona_id:
+                        hits.append((persona_id, ".".join(path) if path else "<<"))
+                    walk_value(value_node, path, persona_id)
+                    continue
+                walk_value(value_node, path + [key], persona_id)
+        elif isinstance(node, nodes.SequenceNode):
+            for idx, item in enumerate(node.value):
+                walk_value(item, path + [str(idx)], persona_id)
 
-    for ev in events:
-        kind = type(ev).__name__
-        if kind in ("StreamStartEvent", "StreamEndEvent", "DocumentStartEvent", "DocumentEndEvent"):
-            continue
-        if kind == "MappingStartEvent":
-            if (
-                len(struct) >= 1
-                and struct[-1] == "seq"
-                and path == ["personas"]
-                and seq_next_index
-            ):
-                idx = seq_next_index[-1]
-                path.append(str(idx))
-                seq_next_index[-1] = idx + 1
-            struct.append("map")
-            if pending_key:
-                path.append(pending_key)
-                pending_key = None
-            continue
-        if kind == "MappingEndEvent":
-            if struct:
-                struct.pop()
-            if path:
-                if len(path) == 2 and path[0] == "personas":
-                    persona_id = None
-                path.pop()
-            pending_key = None
-            continue
-        if kind == "SequenceStartEvent":
-            struct.append("seq")
-            seq_next_index.append(0)
-            if pending_key:
-                path.append(pending_key)
-                pending_key = None
-            continue
-        if kind == "SequenceEndEvent":
-            if struct:
-                struct.pop()
-            if seq_next_index:
-                seq_next_index.pop()
-            if path and path[-1].isdigit():
-                path.pop()
-            continue
-        if kind == "ScalarEvent":
-            if not struct or struct[-1] != "map":
-                continue
-            if pending_key is None:
-                pending_key = str(ev.value)
-                continue
-            if pending_key == "persona_id" and len(path) == 2 and path[0] == "personas":
-                persona_id = str(ev.value)
-            pending_key = None
-            continue
-        if kind == "AliasEvent":
-            if pending_key == "<<":
-                parent = field_path_for_alias()
-                add_hit(f"{parent}.<<" if parent else "<<")
-                pending_key = None
-                continue
-            if pending_key:
-                path.append(pending_key)
-                add_hit(field_path_for_alias())
-                path.pop()
-                pending_key = None
-            continue
+    for key_node, value_node in root.value:
+        key = _scalar_key(key_node)
+        if key == "personas" and isinstance(value_node, nodes.SequenceNode):
+            for persona_map in value_node.value:
+                if not isinstance(persona_map, nodes.MappingNode):
+                    continue
+                pid = _persona_id_from_mapping(persona_map)
+                for field_key_node, field_value_node in persona_map.value:
+                    field_key = _scalar_key(field_key_node)
+                    if field_key is None:
+                        continue
+                    if _is_merge_key(field_key_node):
+                        if pid:
+                            hits.append((pid, "<<"))
+                        walk_value(field_value_node, [], pid)
+                        continue
+                    walk_value(field_value_node, [field_key], pid)
+        elif key is not None:
+            walk_value(value_node, [], None)
+
     return hits
 
 
@@ -1585,8 +1574,7 @@ def check_fixture(
     fixture_path: str | Path,
     provenance_path: str | Path,
     *,
-    source_texts: dict[str, str] | None = None,
-    source_text_paths: dict[str, Path] | None = None,
+    source_texts: dict[str, str | Path] | None = None,
     contamination_list: str | Path | None = None,
     network_csv: str | Path | None = None,
     roster_csv: str | Path | None = None,
@@ -1601,8 +1589,10 @@ def check_fixture(
         raise HygieneInputError(f"provenance not found: {provenance_path}")
 
     ctx = _Ctx(freeze=freeze)
-    source_texts = dict(source_texts or {})
-    source_text_paths = dict(source_text_paths or {})
+    source_text_paths: dict[str, Path] = {
+        str(k): Path(v) for k, v in (source_texts or {}).items()
+    }
+    source_text_content: dict[str, str] = {}
 
     fixture_sha = _sha256_file(fixture_path)
     fixture_text = fixture_path.read_text(encoding="utf-8")
@@ -1664,14 +1654,12 @@ def check_fixture(
         )
 
     source_text_sha: dict[str, str] = {}
-    all_source_keys = set(source_texts) | set(source_text_paths)
-    for key in sorted(all_source_keys):
-        if key in source_text_paths:
-            source_text_sha[key] = _sha256_file(source_text_paths[key])
-            if key not in source_texts:
-                source_texts[key] = source_text_paths[key].read_text(encoding="utf-8")
-        elif key in source_texts:
-            source_text_sha[key] = _sha256_bytes(source_texts[key].encode("utf-8"))
+    for key in sorted(source_text_paths):
+        spath = source_text_paths[key]
+        if not spath.is_file():
+            raise HygieneInputError(f"source text not found for {key!r}: {spath}")
+        source_text_sha[key] = _sha256_file(spath)
+        source_text_content[key] = spath.read_bytes().decode("utf-8")
 
     contamination_doc = None
     contamination_sha = None
@@ -1709,7 +1697,7 @@ def check_fixture(
             ctx=ctx,
         )
         _run_h6(doc, persona_map, provenance, ctx)
-        _run_h7(provenance, persona_map, source_texts, ctx)
+        _run_h7(provenance, persona_map, source_text_content, ctx)
         _run_h8(
             doc=doc,
             scenario=scenario,

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -14,8 +13,8 @@ sys.path.insert(0, str(ROOT / "backend" / "src"))
 from senna_backend.freeze.fixture_hygiene import HygieneInputError, check_fixture  # noqa: E402
 
 
-def _parse_source_text_args(values: list[str] | None) -> dict[str, str]:
-    out: dict[str, str] = {}
+def _parse_source_text_args(values: list[str] | None) -> dict[str, Path]:
+    out: dict[str, Path] = {}
     if not values:
         return out
     for item in values:
@@ -28,7 +27,7 @@ def _parse_source_text_args(values: list[str] | None) -> dict[str, str]:
         path = Path(path_s)
         if not path.is_file():
             raise FileNotFoundError(path)
-        out[key] = path.read_text(encoding="utf-8")
+        out[key] = path
     return out
 
 
@@ -62,22 +61,10 @@ def main(argv: list[str] | None = None) -> int:
         print("provenance file not found", file=sys.stderr)
         return 2
 
-    source_texts: dict[str, str] | None = None
-    source_text_paths: dict[str, Path] | None = None
+    source_texts: dict[str, Path] | None = None
     if args.source_text:
         try:
-            source_texts = {}
-            source_text_paths = {}
-            for item in args.source_text:
-                if "=" not in item:
-                    raise ValueError("KEY=PATH")
-                key, path_s = item.split("=", 1)
-                key = key.strip()
-                path = Path(path_s)
-                if not key or not path.is_file():
-                    raise FileNotFoundError(path)
-                source_text_paths[key] = path
-                source_texts[key] = path.read_text(encoding="utf-8")
+            source_texts = _parse_source_text_args(args.source_text)
         except (ValueError, FileNotFoundError):
             print("invalid --source-text", file=sys.stderr)
             return 2
@@ -87,7 +74,6 @@ def main(argv: list[str] | None = None) -> int:
             fixture,
             provenance,
             source_texts=source_texts,
-            source_text_paths=source_text_paths,
             contamination_list=args.contamination_list,
             network_csv=args.network_csv,
             roster_csv=args.roster_csv,
