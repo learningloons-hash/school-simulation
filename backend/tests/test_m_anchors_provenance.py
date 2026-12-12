@@ -155,7 +155,10 @@ def test_T2_required_field_removed(tmp_path, field):
     c = Case()
     c.drop_field("actor_00", field)
     r = check(tmp_path, c)
-    assert_violation(r, "H1", "required_missing", "actor_00", field)
+    # Mark decision 11 Dec 15:08 SGT: a key that validate_scenario_document already requires
+    # (validate.py l. 71), when missing entirely, is H0 fixture_invalid (exit 1), not H1
+    # required_missing. Persona/field attribution on the H0 violation is not required.
+    assert_violation(r, "H0", "fixture_invalid")
 
 
 def _actor00_without_attitudes(c: Case) -> None:
