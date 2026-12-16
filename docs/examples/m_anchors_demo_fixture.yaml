@@ -1,0 +1,101 @@
+scenario_id: synthetic_workshop_case
+name: Synthetic Workshop Case
+likert_self_report_enabled: true
+likert_anchor_labels:
+  support:
+    - Strongly reject the stated change
+    - Reject the stated change
+    - Lean reject the stated change
+    - Lean accept the stated change
+    - Accept the stated change
+    - Strongly accept the stated change
+  resistance:
+    - No friction expected at all
+    - Light friction only
+    - Mild hesitation possible
+    - Moderate pushback likely
+    - Strong pushback likely
+    - Blocker level pushback
+  workload_stress:
+    - Very low demand on time
+    - Low demand on time
+    - Moderate demand on time
+    - High demand on time
+    - Very high demand on time
+    - Overload level demand on time
+context:
+  setting: Regional training site with fictional sponsors and synthetic cohort labels only.
+groups:
+  - group_id: cohort_alpha
+    name: Cohort Alpha readers
+    description: Synthetic cohort label for affiliation display tests.
+policy_events:
+  1: Synthetic policy briefing introduces a fictional curriculum adjustment for the workshop track.
+roster_windows:
+  handover_template: Synthetic handover note reminding facilitators about agenda timing only.
+prompt_variants:
+  v1: Synthetic framing variant stressing collaborative rehearsal without case identifiers.
+personas:
+  - persona_id: actor_00
+    role: Senior Analyst
+    name: Rina Vale
+    role_level: 2
+    style_cues: Speaks in short concrete sentences and cites evidence before decisions.
+    beliefs:
+      planning_focus: structured weekly checkpoints
+    attitudes:
+      view: teams kept the rhythm steady when plans shifted
+    personal_history:
+      move: joined via the 2018 cohort entry year
+      subject: Synthetic systems literacy
+    identity:
+      focus: coordinates cross team check ins
+    groups:
+      - cohort_alpha
+    initial_state:
+      support_level: 0.50
+      resistance_level: 0.35
+      workload_stress: 0.45
+      belief_posture: neutral
+  - persona_id: actor_01
+    role: Analyst
+    name: Marco Lin
+    role_level: 2
+    style_cues: Uses calm phrasing and asks clarifying questions before agreeing.
+    attitudes:
+      view: prefers explicit criteria before endorsing pilots
+    personal_history:
+      transfer: transferred from the eastern hub in 2019
+      subject: Synthetic systems literacy
+    identity:
+      focus: documents pilot metrics in shared templates
+    beliefs: {}
+    groups:
+      - cohort_alpha
+    initial_state:
+      support_level: 0.50
+      resistance_level: 0.35
+      workload_stress: 0.45
+      belief_posture: neutral
+  - persona_id: actor_02
+    role: Lab facilitator
+    name: Lab facilitator
+    role_level: 3
+    style_cues: Speaks briefly and stays with the agreed agenda.
+    identity:
+      role_text: Pooled facilitators rotate stations without personal pseudonyms.
+    attitudes: {}
+    beliefs: {}
+    personal_history: {}
+    groups: []
+  - persona_id: actor_03
+    role: Lab facilitator
+    name: Lab facilitator 2
+    role_level: 3
+    style_cues: Speaks briefly and stays with the agreed agenda.
+    identity:
+      role_text: Pooled facilitators rotate stations without personal pseudonyms.
+    attitudes: {}
+    beliefs: {}
+    personal_history: {}
+    groups: []
